@@ -209,6 +209,13 @@ DROP TRIGGER IF EXISTS trg_run_stops_frozen ON run_stops;
 CREATE TRIGGER trg_run_stops_frozen BEFORE INSERT OR UPDATE ON run_stops FOR EACH ROW EXECUTE FUNCTION kd_run_frozen();
 DROP TRIGGER IF EXISTS trg_run_events_frozen ON run_events;
 CREATE TRIGGER trg_run_events_frozen BEFORE INSERT OR UPDATE ON run_events FOR EACH ROW EXECUTE FUNCTION kd_run_frozen();
+-- KAN-55: order_mode is the mode now (the rider can switch during the run); any_order is set once the run was ever in
+-- any order mode (reports show "Any order"). Added before run_attempts: the view's r.* takes only the columns that exist
+-- when it is created.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS order_mode TEXT NOT NULL DEFAULT 'saved';
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS any_order  BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE runs DROP CONSTRAINT IF EXISTS runs_order_mode_check;
+ALTER TABLE runs ADD CONSTRAINT runs_order_mode_check CHECK (order_mode IN ('saved','any'));
 -- for reports: "Attempt N of N"; earlier attempts in the same week are superseded (kept, not reported)
 DROP VIEW IF EXISTS run_attempts;
 CREATE VIEW run_attempts AS
@@ -256,14 +263,9 @@ CREATE INDEX IF NOT EXISTS idx_complaints_week ON complaints(iso_year, iso_week)
 
 -- KAN-55: delivering in any order. side_bearing: the compass bearing from the road to the mailbox (lib/roadSide.js),
 -- worked out from the saved road path, or set by the owner (side_manual, kept when the path is worked out again).
--- NULL = no side: the box is marked whichever way the rider goes. Runs: order_mode is the mode now (the rider can
--- switch during the run); any_order is set once the run was ever in any order mode (reports show "Any order").
+-- NULL = no side: the box is marked whichever way the rider goes. The runs columns are added above, before run_attempts.
 ALTER TABLE stops ADD COLUMN IF NOT EXISTS side_bearing DOUBLE PRECISION;
 ALTER TABLE stops ADD COLUMN IF NOT EXISTS side_manual  BOOLEAN NOT NULL DEFAULT false;
-ALTER TABLE runs  ADD COLUMN IF NOT EXISTS order_mode   TEXT NOT NULL DEFAULT 'saved';
-ALTER TABLE runs  ADD COLUMN IF NOT EXISTS any_order    BOOLEAN NOT NULL DEFAULT false;
-ALTER TABLE runs DROP CONSTRAINT IF EXISTS runs_order_mode_check;
-ALTER TABLE runs ADD CONSTRAINT runs_order_mode_check CHECK (order_mode IN ('saved','any'));
 `;
 
 async function init() {
