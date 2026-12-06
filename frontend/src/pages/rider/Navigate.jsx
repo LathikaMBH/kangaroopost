@@ -98,11 +98,11 @@ export default function RiderNavigate(){
 
   // KAN-55, any order: mark the nearest box on the rider's left (or with no side) after 2 updates in a row; show the
   // Delivered button for an apartment while the rider is at it
-  const checkAnyOrder=(p,heading)=>{
+  const checkAnyOrder=(p,heading,stopped)=>{
     const list=stopsRef.current;
     undoneRef.current.forEach(id=>{const s=list.find(x=>x.id===id);if(!s||getDistance(p[0],p[1],s.lat,s.lng)>PROXIMITY_METRES*1.5)undoneRef.current.delete(id);});
     const skip=new Set([...deliveredRef.current,...undoneRef.current]);
-    const box=pickMailbox(list,skip,p,heading);const pend=pendingRef.current;
+    const box=pickMailbox(list,skip,p,heading,stopped);const pend=pendingRef.current;
     pendingRef.current=box?{id:box.id,count:pend.id===box.id?pend.count+1:1}:{id:null,count:0};
     if(box&&pendingRef.current.count>=2){pendingRef.current={id:null,count:0};markDelivered(box,'auto');return;}
     const apt=nearApartment(list,deliveredRef.current,p);
@@ -117,7 +117,7 @@ export default function RiderNavigate(){
       const p=[pos.coords.latitude,pos.coords.longitude];setRiderPos(p);
       const heading=headingRef.current.update(p,pos.coords);
       if(processingRef.current)return;
-      if(anyOrderRef.current)return checkAnyOrder(p,heading);
+      if(anyOrderRef.current)return checkAnyOrder(p,heading,headingRef.current.stopped());
       const curStops=stopsRef.current,curIdx=nextIdxRef.current;
       if(curIdx>=curStops.length)return;
       const ns=curStops[curIdx];const dist=getDistance(p[0],p[1],ns.lat,ns.lng);
