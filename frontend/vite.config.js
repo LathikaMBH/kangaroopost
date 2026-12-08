@@ -7,6 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false,   // registered in src/services/appUpdate.js, which also reloads the app on a new version
       manifest: {
         name: 'Kangodrop',
         short_name: 'Kangodrop',
@@ -22,6 +23,8 @@ export default defineConfig({
         ]
       },
       workbox: {
+        skipWaiting: true,    // a new version takes over at once (set here: injectRegister false turns the default off)
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         runtimeCaching: [
           {
