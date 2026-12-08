@@ -20,6 +20,7 @@ export default function Layout({ children }) {
     { icon:'ti-home',    label:'Home',   path:'/owner' },
     { icon:'ti-map-2',   label:'Routes', path:'/owner/routes' },
     { icon:'ti-users',   label:'Riders', path:'/owner/riders' },
+    { icon:'ti-news',    label:'Inserts', path:'/owner/inserts' },
     { icon:'ti-report-analytics', label:'Reports', path:'/owner/reports' },
   ];
 

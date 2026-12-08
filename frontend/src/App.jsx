@@ -14,11 +14,13 @@ import RidersReport   from './pages/admin/RidersReport';
 import NetworkReport  from './pages/admin/NetworkReport';
 import RiderPerformanceReport from './pages/admin/RiderPerformanceReport';
 import ComplaintsReport from './pages/admin/ComplaintsReport';
+import InsertsReport  from './pages/admin/InsertsReport';
 // Owner
 import OwnerDashboard from './pages/owner/Dashboard';
 import OwnerRiders    from './pages/owner/Riders';
 import OwnerComplaints from './pages/owner/Complaints';
 import OwnerReports   from './pages/owner/Reports';
+import OwnerInserts, { InsertList } from './pages/owner/Inserts';
 // Shared route pages (owner uses master's pages)
 import MasterRoutes   from './pages/master/Routes';
 import CreateRoute    from './pages/master/CreateRoute';
@@ -57,12 +59,15 @@ function AppRoutes() {
       <Route path="/admin/reports/network" element={<Guard roles={['admin']}><Layout><NetworkReport /></Layout></Guard>} />
       <Route path="/admin/reports/rider-performance" element={<Guard roles={['admin']}><Layout><RiderPerformanceReport /></Layout></Guard>} />
       <Route path="/admin/reports/complaints" element={<Guard roles={['admin']}><Layout><ComplaintsReport /></Layout></Guard>} />
+      <Route path="/admin/reports/inserts" element={<Guard roles={['admin']}><Layout><InsertsReport /></Layout></Guard>} />
 
       {/* Route Owner */}
       <Route path="/owner"                   element={<Guard roles={['route_owner']}><Layout><OwnerDashboard /></Layout></Guard>} />
       <Route path="/owner/riders"            element={<Guard roles={['route_owner']}><Layout><OwnerRiders /></Layout></Guard>} />
       <Route path="/owner/complaints"        element={<Guard roles={['route_owner']}><Layout><OwnerComplaints /></Layout></Guard>} />
       <Route path="/owner/reports/*"         element={<Guard roles={['route_owner']}><Layout><OwnerReports /></Layout></Guard>} />
+      <Route path="/owner/inserts"           element={<Guard roles={['route_owner']}><Layout><OwnerInserts /></Layout></Guard>} />
+      <Route path="/owner/inserts/:id"       element={<Guard roles={['route_owner']}><Layout><InsertList /></Layout></Guard>} />
       <Route path="/owner/routes"            element={<Guard roles={['route_owner']}><Layout><MasterRoutes base="/owner" /></Layout></Guard>} />
       <Route path="/owner/routes/new"        element={<Guard roles={['route_owner']}><Layout><CreateRoute base="/owner" /></Layout></Guard>} />
       <Route path="/owner/routes/:id"        element={<Guard roles={['route_owner']}><Layout><RouteDetail base="/owner" /></Layout></Guard>} />

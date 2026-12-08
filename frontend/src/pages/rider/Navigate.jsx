@@ -10,6 +10,7 @@ import useRoadPath from '../../services/useRoadPath';
 import { MODE_WARNING } from '../../services/roads';
 import { useApproachPath } from '../../services/useDirections';
 import { createHeading, pickMailbox, nearApartment } from '../../services/anyOrder';
+import InsertsCard from '../../components/InsertsCard';
 
 
 
@@ -33,6 +34,7 @@ export default function RiderNavigate(){
   const pendingRef=useRef({id:null,count:0});   // a box must be picked on 2 GPS updates in a row before it is marked
   const undoneRef=useRef(new Set());            // boxes the rider undid: not marked again until they have left them
   const undoTimer=useRef(null);
+  const[inserts,setInserts]=useState(null);   // this week's insert list of the route (KAN-67)
   const setNext=i=>{nextIdxRef.current=i;setNextIdx(i);};
   const setDone=set=>{deliveredRef.current=set;setDelivered(set);};
   const firstLeft=set=>{const i=stopsRef.current.findIndex(s=>!set.has(s.id));return i<0?stopsRef.current.length:i;};
@@ -52,6 +54,7 @@ export default function RiderNavigate(){
         if(r.status==='paused'){pausedRef.current=true;setStatus(S.PAUSED);}else setStatus(S.RUNNING);
       }
     });
+    api.getRouteInserts(routeId).then(l=>{if(alive)setInserts(l);}).catch(()=>{});
     if(socket)socket.emit('join:route',routeId);
     return()=>{alive=false;stopGPS();clearTimeout(undoTimer.current);};
   },[routeId]);
@@ -249,6 +252,7 @@ export default function RiderNavigate(){
       </div>}
 
       <div style={{padding:'8px 22px 0',flexShrink:0}}>
+        <InsertsCard list={inserts}/>
         {status===S.IDLE&&<button className="btn btn-green" style={{fontSize:16}} onClick={handleStart}><i className="ti ti-player-play" style={{fontSize:20}}/> Start Route</button>}
 
         {status===S.RUNNING&&!aptStop&&<div style={{marginBottom:8}}>{orderSwitch(anyOrder,toggleOrder,false)}</div>}

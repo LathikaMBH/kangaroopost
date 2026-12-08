@@ -89,4 +89,15 @@ export default {
   // Rider reports (KAN-41)
   getMyWeek:          ()       => api.get('/rider/reports/week'),
   getMyHistory:       (before) => api.get('/rider/reports/history', { params: before ? { before } : {} }),
+  // Weekly insert lists (KAN-67). file: a data URL (a shrunk photo, or a PDF)
+  getInserts:         ()       => api.get('/inserts'),
+  readInsertPaper:    (file)   => api.post('/inserts/read', { file }),
+  createInsertList:   (d)      => api.post('/inserts', d),
+  getInsertList:      (id)     => api.get(`/inserts/${id}`),
+  getInsertPhoto:     (id)     => api.get(`/inserts/${id}/photo`, { responseType: 'blob' }),
+  updateInsertList:   (id, d)  => api.put(`/inserts/${id}`, d),
+  publishInsertList:  (id, replace = false) => api.post(`/inserts/${id}/publish`, { replace }),
+  deleteInsertList:   (id)     => api.delete(`/inserts/${id}`),
+  getRouteInserts:    (routeId) => api.get(`/inserts/route/${routeId}/current`),
+  getInsertUsage:     ()       => api.get('/inserts/usage'),
 };

@@ -24,6 +24,7 @@ app.set('trust proxy', 1); // behind Railway's proxy: use the real client IP (ra
 // The referrer must reach Google, whose Maps key is restricted to the app's addresses.
 app.use(helmet({ contentSecurityPolicy: false, referrerPolicy: { policy: 'strict-origin-when-cross-origin' } }));
 app.use(cors({ origin: CORS_ORIGINS, credentials: true }));
+app.use('/api/inserts', express.json({ limit: '6mb' })); // a photographed insert paper, base64 (KAN-67)
 app.use(express.json({ limit: '1mb' })); // a long route's road path is a few hundred KB at most
 
 // Attach io to every request so route handlers can emit events
@@ -40,6 +41,7 @@ app.use('/api/areas',    require('./routes/areas'));
 app.use('/api/admin/reports', require('./routes/adminReports')); // admin reports in the app (normal login)
 app.use('/api/owner/reports', require('./routes/ownerReports')); // route owner reports in the app
 app.use('/api/rider/reports', require('./routes/riderReports')); // rider reports in the app
+app.use('/api/inserts',  require('./routes/inserts'));   // weekly insert lists (KAN-67)
 app.use('/api/catalog',  require('./routes/catalog'));   // the website's server only (X-Api-Key)
 app.use('/api/website',  require('./routes/website'));   // the website's server only (X-Api-Key)
 app.use('/api/reports',  require('./routes/reports'));   // the website's server only (X-Api-Key), for its admin
@@ -102,9 +104,12 @@ io.on('connection', (socket) => {
 
 // ── Retention ─────────────────────────────────────────────────────────────────
 // Once a day (and at start): delivery runs, GPS pings, and resolved or withdrawn complaints older than 1 year are deleted
-// for good (KAN-38). Open and accepted complaints are kept.
+// for good (KAN-38). Open and accepted complaints are kept. Insert list photos go after their delivery week (KAN-67).
 const cleanUp = () => queries.cleanUp()
-  .then(n => { if (n.runs || n.pings || n.complaints) console.log(`🧹 Deleted after 1 year: ${n.runs} runs, ${n.pings} pings, ${n.complaints} complaints`); })
+  .then(n => {
+    if (n.runs || n.pings || n.complaints) console.log(`🧹 Deleted after 1 year: ${n.runs} runs, ${n.pings} pings, ${n.complaints} complaints`);
+    if (n.insertPhotos || n.insertLists || n.insertReads) console.log(`🧹 Inserts: ${n.insertPhotos} photos after their week, ${n.insertLists} lists, ${n.insertReads} reading log rows`);
+  })
   .catch(e => console.error('❌ Clean-up failed', e.message));
 
 // ── Start ─────────────────────────────────────────────────────────────────────
