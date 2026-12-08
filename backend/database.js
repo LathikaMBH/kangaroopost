@@ -266,6 +266,62 @@ CREATE INDEX IF NOT EXISTS idx_complaints_week ON complaints(iso_year, iso_week)
 -- NULL = no side: the box is marked whichever way the rider goes. The runs columns are added above, before run_attempts.
 ALTER TABLE stops ADD COLUMN IF NOT EXISTS side_bearing DOUBLE PRECISION;
 ALTER TABLE stops ADD COLUMN IF NOT EXISTS side_manual  BOOLEAN NOT NULL DEFAULT false;
+
+-- KAN-67: weekly insert lists. A route owner photographs a route's insert paper; Claude reads it into a draft, the
+-- owner checks it and publishes it for the route's delivery week. One published list per route and week. Route name and
+-- code are copied, like on runs. The photo is kept until the week's window has closed (cleanUp), the list 1 year.
+CREATE OR REPLACE FUNCTION kd_week_window_end(y INTEGER, w INTEGER) RETURNS TIMESTAMPTZ LANGUAGE sql STABLE AS
+  $$ SELECT kd_window_end((to_date(y || '-' || w, 'IYYY-IW') + interval '12 hours') AT TIME ZONE 'Europe/Helsinki') $$;
+CREATE TABLE IF NOT EXISTS insert_lists (
+  id                SERIAL PRIMARY KEY,
+  route_id          INTEGER REFERENCES routes(id) ON DELETE SET NULL,   -- null: not matched to a route yet (draft)
+  owner_id          INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  route_name        TEXT,
+  route_code        TEXT,                                               -- as read from the paper, e.g. 28-26606
+  iso_year          INTEGER NOT NULL,
+  iso_week          INTEGER NOT NULL,
+  distribution_date DATE,
+  recipient_name    TEXT,
+  recipient_address TEXT,
+  employee_no       TEXT,
+  area_class        TEXT,
+  total_products    INTEGER,                                            -- "Yhteensä tuotteita", to check the rows read
+  status            TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published')),
+  photo             BYTEA,
+  photo_type        TEXT,
+  photo_deleted_at  TIMESTAMPTZ,
+  created_by        INTEGER,
+  published_at      TIMESTAMPTZ,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_insert_lists_published ON insert_lists(route_id, iso_year, iso_week) WHERE status = 'published';
+CREATE INDEX IF NOT EXISTS idx_insert_lists_owner ON insert_lists(owner_id);
+CREATE INDEX IF NOT EXISTS idx_insert_lists_week  ON insert_lists(iso_year, iso_week);
+CREATE TABLE IF NOT EXISTS insert_items (
+  id           SERIAL PRIMARY KEY,
+  list_id      INTEGER NOT NULL REFERENCES insert_lists(id) ON DELETE CASCADE,
+  position     INTEGER NOT NULL,
+  product      TEXT NOT NULL,
+  weight_g     INTEGER,
+  pcs          INTEGER,
+  full_bundles INTEGER,
+  single_pcs   INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_insert_items_list ON insert_items(list_id);
+-- every paper read with Claude, for the monthly limit per owner and the admin's cost log (no foreign keys: kept as a log)
+CREATE TABLE IF NOT EXISTS insert_usage (
+  id            SERIAL PRIMARY KEY,
+  owner_id      INTEGER NOT NULL,
+  route_id      INTEGER,
+  list_id       INTEGER,
+  at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+  input_tokens  INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_usd      NUMERIC(10,5) NOT NULL DEFAULT 0,
+  ok            BOOLEAN NOT NULL DEFAULT true
+);
+CREATE INDEX IF NOT EXISTS idx_insert_usage_owner ON insert_usage(owner_id, at);
 `;
 
 async function init() {
@@ -301,6 +357,17 @@ const ROUTE_SELECT = `
   LEFT JOIN users ow ON ow.id = r.owner_id
   LEFT JOIN cities ci ON ci.id = r.city_id
   LEFT JOIN regions rg ON rg.id = ci.region_id`;
+
+// KAN-67: insert lists without the photo bytes. photo_until: when the photo is deleted (the week's window closes).
+const INSERT_LIST_SELECT = `
+  SELECT l.id, l.route_id, l.owner_id, ow.name AS owner_name, COALESCE(r.name, l.route_name) AS route_name, l.route_code,
+         l.iso_year, l.iso_week, to_char(l.distribution_date, 'YYYY-MM-DD') AS distribution_date, l.recipient_name,
+         l.recipient_address, l.employee_no, l.area_class, l.total_products, l.status, l.photo IS NOT NULL AS has_photo,
+         l.photo_deleted_at, kd_week_window_end(l.iso_year, l.iso_week) AS photo_until, l.published_at, l.created_at,
+         (SELECT COUNT(*)::int FROM insert_items i WHERE i.list_id = l.id) AS item_count
+  FROM insert_lists l
+  LEFT JOIN routes r ON r.id = l.route_id
+  LEFT JOIN users ow ON ow.id = l.owner_id`;
 
 const COMPLAINT_SELECT = `
   SELECT c.*, rd.name AS rider_name, ow.name AS owner_name
@@ -728,6 +795,8 @@ const queries = {
 
   // daily: runs (with their stops, events and pings), GPS pings, and resolved or withdrawn complaints older than 1 year
   // are deleted for good. Open and accepted complaints are kept, however old.
+  // KAN-67: insert list photos go once their week's window has closed; drafts never published a week after that; lists
+  // and the reading log after 1 year.
   cleanUp: async () => {
     const del = async (sql) => (await q(sql)).rowCount;
     return {
@@ -735,6 +804,11 @@ const queries = {
       pings:      await del("DELETE FROM location_pings WHERE recorded_at < now() - interval '1 year'"),
       complaints: await del(`DELETE FROM complaints WHERE status IN ('resolved','withdrawn')
                                AND COALESCE(withdrawn_at, resolved_at, created_at) < now() - interval '1 year'`),
+      insertPhotos: await del(`UPDATE insert_lists SET photo = NULL, photo_deleted_at = now()
+                               WHERE photo IS NOT NULL AND kd_week_window_end(iso_year, iso_week) < now()`),
+      insertLists: await del(`DELETE FROM insert_lists WHERE created_at < now() - interval '1 year'
+                               OR (status = 'draft' AND kd_week_window_end(iso_year, iso_week) < now() - interval '7 days')`),
+      insertReads: await del("DELETE FROM insert_usage WHERE at < now() - interval '1 year'"),
     };
   },
 
@@ -787,11 +861,104 @@ const queries = {
     `UPDATE complaints SET status = 'withdrawn', withdrawn_at = now(), withdrawn_by_id = $2, withdrawn_by_name = $3, withdrawn_by_role = $4
      WHERE id = $1`, [Number(id), user.id, user.name, user.role]),
 
+  // ── Weekly insert lists (KAN-67) ─────────────────────────────────────────
+  // every route whose name carries a code in brackets (matched in lib/inserts.js)
+  getCodedRoutes: () => many("SELECT id, name, owner_id FROM routes WHERE name LIKE '%[%]%'"),
+
+  // papers an owner has had read this calendar month (Helsinki), for the monthly limit
+  countInsertReads: async (owner_id) => (await one(`
+    SELECT COUNT(*)::int AS n FROM insert_usage
+    WHERE owner_id = $1 AND date_trunc('month', at AT TIME ZONE 'Europe/Helsinki') = date_trunc('month', now() AT TIME ZONE 'Europe/Helsinki')`,
+    [Number(owner_id)])).n,
+
+  logInsertRead: ({ owner_id, route_id = null, list_id = null, usage = {}, cost_usd = 0, ok = true }) => q(
+    `INSERT INTO insert_usage (owner_id, route_id, list_id, input_tokens, output_tokens, cost_usd, ok) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [Number(owner_id), route_id, list_id, usage.input_tokens || 0, usage.output_tokens || 0, cost_usd, ok]),
+
+  // a list with its items, without the photo itself (has_photo: it can still be opened)
+  getInsertList: async (id) => {
+    const list = await one(`${INSERT_LIST_SELECT} WHERE l.id = $1`, [Number(id)]);
+    if (list) list.items = await many('SELECT product, weight_g, pcs, full_bundles, single_pcs FROM insert_items WHERE list_id = $1 ORDER BY position', [list.id]);
+    return list;
+  },
+
+  // an owner's lists (all owners' when owner_id is null) from the last year, newest week first, with their item counts
+  getInsertLists: (owner_id = null) => many(`
+    ${INSERT_LIST_SELECT}
+    WHERE ($1::int IS NULL OR l.owner_id = $1) AND l.created_at > now() - interval '1 year'
+    ORDER BY l.iso_year DESC, l.iso_week DESC, l.route_name, l.id DESC`, [owner_id == null ? null : Number(owner_id)]),
+
+  // the published list of a route in a week, or null
+  getPublishedInsertList: async (route_id, iso_year, iso_week) => {
+    const row = await one(`SELECT id FROM insert_lists WHERE route_id = $1 AND iso_year = $2 AND iso_week = $3 AND status = 'published'`,
+      [Number(route_id), Number(iso_year), Number(iso_week)]);
+    return row ? queries.getInsertList(row.id) : null;
+  },
+
+  getInsertPhoto: (id) => one('SELECT photo, photo_type FROM insert_lists WHERE id = $1 AND photo IS NOT NULL', [Number(id)]),
+
+  // a new draft from a read paper (fields as from lib/inserts.js cleanList), with its photo
+  createInsertList: (d, items, photo) => tx(async (c) => {
+    const { rows: [{ id }] } = await c.query(`
+      INSERT INTO insert_lists (route_id, owner_id, route_name, route_code, iso_year, iso_week, distribution_date, recipient_name,
+                                recipient_address, employee_no, area_class, total_products, photo, photo_type, created_by)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+      [d.route_id, d.owner_id, d.route_name, d.route_code, d.iso_year, d.iso_week, d.distribution_date, d.recipient_name,
+       d.recipient_address, d.employee_no, d.area_class, d.total_products, photo?.bytes ?? null, photo?.mediaType ?? null, d.created_by]);
+    await insertItems(c, id, items);
+    return id;
+  }),
+
+  // the owner's corrections to a draft: every field and the items are replaced
+  updateInsertList: (id, d, items) => tx(async (c) => {
+    await c.query(`
+      UPDATE insert_lists SET route_id = $2, route_name = $3, iso_year = $4, iso_week = $5, distribution_date = $6, recipient_name = $7,
+             recipient_address = $8, employee_no = $9, area_class = $10, total_products = $11, updated_at = now()
+      WHERE id = $1`,
+      [Number(id), d.route_id, d.route_name, d.iso_year, d.iso_week, d.distribution_date, d.recipient_name, d.recipient_address,
+       d.employee_no, d.area_class, d.total_products]);
+    await c.query('DELETE FROM insert_items WHERE list_id = $1', [Number(id)]);
+    await insertItems(c, Number(id), items);
+  }),
+
+  // Publish a draft for its route and week. Another list already published there: { conflict } unless replace, which
+  // deletes that one. Returns { ok: true } or { conflict: true }.
+  publishInsertList: (id, replace) => tx(async (c) => {
+    const { rows: [l] } = await c.query('SELECT route_id, iso_year, iso_week FROM insert_lists WHERE id = $1 FOR UPDATE', [Number(id)]);
+    const { rows: other } = await c.query(
+      `SELECT id FROM insert_lists WHERE route_id = $1 AND iso_year = $2 AND iso_week = $3 AND status = 'published' AND id <> $4 FOR UPDATE`,
+      [l.route_id, l.iso_year, l.iso_week, Number(id)]);
+    if (other.length && !replace) return { conflict: true };
+    if (other.length) await c.query('DELETE FROM insert_lists WHERE id = ANY($1::int[])', [other.map(o => o.id)]);
+    await c.query("UPDATE insert_lists SET status = 'published', published_at = now(), updated_at = now() WHERE id = $1", [Number(id)]);
+    return { ok: true };
+  }),
+
+  deleteInsertList: (id) => q('DELETE FROM insert_lists WHERE id = $1', [Number(id)]),
+
+  // admin: the papers read in the last year, newest first, with the owner and route names
+  getInsertUsage: () => many(`
+    SELECT u.id, u.at, u.owner_id, ow.name AS owner_name, u.route_id, COALESCE(r.name, l.route_name) AS route_name,
+           u.input_tokens, u.output_tokens, u.cost_usd::float8 AS cost_usd, u.ok
+    FROM insert_usage u
+    LEFT JOIN users ow ON ow.id = u.owner_id
+    LEFT JOIN routes r ON r.id = u.route_id
+    LEFT JOIN insert_lists l ON l.id = u.list_id
+    WHERE u.at > now() - interval '1 year'
+    ORDER BY u.at DESC`),
+
   // ── Location ─────────────────────────────────────────────────────────────
   insertPing: (route_id, rider_id, lat, lng) =>
     q(`INSERT INTO location_pings (route_id, rider_id, lat, lng, run_id)
        VALUES ($1,$2,$3,$4,(SELECT id FROM runs WHERE route_id = $1 AND finished_at IS NULL))`, [Number(route_id), Number(rider_id), lat, lng]),
 };
+
+// KAN-67: a list's rows, in the order given
+const insertItems = (c, list_id, items) => items.length && c.query(
+  `INSERT INTO insert_items (list_id, position, product, weight_g, pcs, full_bundles, single_pcs)
+   SELECT $1, t.n, t.product, t.weight_g, t.pcs, t.full_bundles, t.single_pcs
+   FROM unnest($2::text[], $3::int[], $4::int[], $5::int[], $6::int[]) WITH ORDINALITY AS t(product, weight_g, pcs, full_bundles, single_pcs, n)`,
+  [list_id, items.map(i => i.product), items.map(i => i.weight_g), items.map(i => i.pcs), items.map(i => i.full_bundles), items.map(i => i.single_pcs)]);
 
 // runs fn(client) in one transaction: all or nothing
 async function tx(fn) {
