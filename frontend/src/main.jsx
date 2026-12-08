@@ -4,6 +4,9 @@ import '@tabler/icons-webfont/dist/tabler-icons.min.css'  // icon font, bundled 
 import './index.css'
 import App from './App.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
+import { registerAppUpdate } from './services/appUpdate.js'
+
+registerAppUpdate()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
