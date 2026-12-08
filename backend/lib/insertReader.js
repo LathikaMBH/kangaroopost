@@ -7,7 +7,8 @@ const MODEL = 'claude-sonnet-5-5';
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_BYTES = 3.5 * 1024 * 1024;   // the app shrinks photos to about 300 KB; a PDF may be bigger
 
-const num = { type: ['integer', 'null'] }, str = { type: ['string', 'null'] };
+// nullable fields as anyOf: the structured output schema lists anyOf as supported (type arrays are not listed)
+const num = { anyOf: [{ type: 'integer' }, { type: 'null' }] }, str = { anyOf: [{ type: 'string' }, { type: 'null' }] };
 const SCHEMA = {
   type: 'object', additionalProperties: false,
   required: ['readable', 'route_code', 'distribution_date', 'recipient_name', 'recipient_address', 'employee_no', 'area_class', 'total_products', 'items'],
