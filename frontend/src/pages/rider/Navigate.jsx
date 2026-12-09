@@ -11,6 +11,7 @@ import { MODE_WARNING } from '../../services/roads';
 import { useApproachPath } from '../../services/useDirections';
 import { createHeading, pickMailbox, nearApartment } from '../../services/anyOrder';
 import InsertsCard from '../../components/InsertsCard';
+import SortingStatus, { useSortingUpdates } from '../../components/SortingStatus';
 
 
 
@@ -35,6 +36,8 @@ export default function RiderNavigate(){
   const undoneRef=useRef(new Set());            // boxes the rider undid: not marked again until they have left them
   const undoTimer=useRef(null);
   const[inserts,setInserts]=useState(null);   // this week's insert list of the route (KAN-67)
+  const[sorting,setSorting]=useState(null);   // when the bundle will be ready (KAN-68)
+  useSortingUpdates(m=>{if(String(m.route_id)===String(routeId))setSorting(s=>({...s,has_sorter:true,sorting:m.sorting}));},[routeId]);
   const setNext=i=>{nextIdxRef.current=i;setNextIdx(i);};
   const setDone=set=>{deliveredRef.current=set;setDelivered(set);};
   const firstLeft=set=>{const i=stopsRef.current.findIndex(s=>!set.has(s.id));return i<0?stopsRef.current.length:i;};
@@ -55,6 +58,7 @@ export default function RiderNavigate(){
       }
     });
     api.getRouteInserts(routeId).then(l=>{if(alive)setInserts(l);}).catch(()=>{});
+    api.getRouteSorting(routeId).then(s=>{if(alive)setSorting(s);}).catch(()=>{});
     if(socket)socket.emit('join:route',routeId);
     return()=>{alive=false;stopGPS();clearTimeout(undoTimer.current);};
   },[routeId]);
@@ -252,6 +256,7 @@ export default function RiderNavigate(){
       </div>}
 
       <div style={{padding:'8px 22px 0',flexShrink:0}}>
+        {sorting&&(sorting.sorting||sorting.has_sorter)&&<div style={{background:'var(--card)',borderRadius:14,border:'1px solid var(--border)',padding:'9px 12px',marginBottom:8}}><SortingStatus sorting={sorting.sorting} hasSorter={sorting.has_sorter}/></div>}
         <InsertsCard list={inserts}/>
         {status===S.IDLE&&<button className="btn btn-green" style={{fontSize:16}} onClick={handleStart}><i className="ti ti-player-play" style={{fontSize:20}}/> Start Route</button>}
 

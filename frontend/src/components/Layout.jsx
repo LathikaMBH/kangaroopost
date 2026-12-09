@@ -66,6 +66,16 @@ export default function Layout({ children }) {
           </button>
         </nav>
       )}
+      {user?.role === 'sorter' && (
+        <nav className="bottom-nav">
+          <button className={`nav-btn ${loc.pathname==='/sorter'?'active':''}`} onClick={() => navigate('/sorter')}>
+            <i className="ti ti-home" /><span>Home</span>
+          </button>
+          <button className="nav-btn" onClick={() => { logout(); navigate('/login'); }}>
+            <i className="ti ti-logout" /><span>Logout</span>
+          </button>
+        </nav>
+      )}
       {user?.role === 'rider' && !isNav && (
         <nav className="bottom-nav">
           <button className={`nav-btn ${loc.pathname==='/rider'?'active':''}`} onClick={() => navigate('/rider')}>

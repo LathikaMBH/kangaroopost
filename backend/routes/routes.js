@@ -2,13 +2,14 @@ const router = require('express').Router();
 const wrap = require('../middleware/async');
 const { queries } = require('../database');
 const { auth, ownerOrAdmin } = require('../middleware/auth');
-const { canView, canManage, loadRoute, checkRiderForRoute } = require('../middleware/access');
+const { canView, canManage, loadRoute, checkRiderForRoute, checkSortersForRoute } = require('../middleware/access');
 const { routeName, ROUTE_NAME_FORMAT } = require('../lib/inserts');
 
 // List: each role only ever gets its own routes
 router.get('/', auth, wrap(async (req, res) => {
   if (req.user.role === 'admin')        return res.json(await queries.getAllRoutes());
   if (req.user.role === 'route_owner')  return res.json(await queries.getRoutesByOwner(req.user.id));
+  if (req.user.role === 'sorter')       return res.json([]); // sorters see their routes through /api/sorting (KAN-68)
   if (req.user.acting_owner === true)   return res.json(await queries.getRoutesByOwner(req.user.id)); // route owner riding
   res.json(await queries.getRoutesForRider(req.user.id));
 }));
@@ -74,6 +75,16 @@ router.put('/:id', auth, ownerOrAdmin, wrap(async (req, res) => {
   }
   await logReassign(route, newRider, req.user);
   res.json(await queries.updateRoute(route.id, { name: newName, rider_id: newRider, city_id: newCity }));
+}));
+
+// KAN-68: the route's sorters, replaced by body { sorter_ids: [...] }
+router.put('/:id/sorters', auth, ownerOrAdmin, wrap(async (req, res) => {
+  const route = await loadRoute(req, res, req.params.id, canManage);
+  if (!route) return;
+  const ids = await checkSortersForRoute(res, req.body?.sorter_ids, route);
+  if (!ids) return;
+  await queries.setRouteSorters(route.id, ids);
+  res.json(await queries.getRouteById(route.id));
 }));
 
 router.delete('/:id', auth, ownerOrAdmin, wrap(async (req, res) => {

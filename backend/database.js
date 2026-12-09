@@ -322,6 +322,48 @@ CREATE TABLE IF NOT EXISTS insert_usage (
   ok            BOOLEAN NOT NULL DEFAULT true
 );
 CREATE INDEX IF NOT EXISTS idx_insert_usage_owner ON insert_usage(owner_id, at);
+
+-- KAN-68: sorters. A sorter sorts a route's papers and inserts; the rider then collects the bundle. A sorter account is
+-- created by a route owner (role 'sorter', owner_id); a rider or the owner themselves can also have the Sorter role
+-- (can_sort) and sign in choosing Sorting. The owner assigns sorters to routes. Each route has one sorting per delivery
+-- week: started with an expected ready time (eta), then ready. Every change is kept as an event (sorting history).
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin','route_owner','rider','sorter'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS can_sort BOOLEAN NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS route_sorters (
+  route_id INTEGER NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
+  user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (route_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS sortings (
+  id              SERIAL PRIMARY KEY,
+  route_id        INTEGER REFERENCES routes(id) ON DELETE SET NULL,
+  route_name      TEXT NOT NULL,
+  owner_id        INTEGER,
+  iso_year        INTEGER NOT NULL,
+  iso_week        INTEGER NOT NULL,
+  status          TEXT NOT NULL DEFAULT 'sorting' CHECK (status IN ('sorting','ready')),
+  eta             TIMESTAMPTZ,
+  started_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  started_by_id   INTEGER,
+  started_by_name TEXT,
+  ready_at        TIMESTAMPTZ,
+  sorted_by_id    INTEGER,
+  sorted_by_name  TEXT,
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_sortings_week ON sortings(route_id, iso_year, iso_week);
+CREATE INDEX IF NOT EXISTS idx_sortings_owner ON sortings(owner_id, iso_year, iso_week);
+CREATE TABLE IF NOT EXISTS sorting_events (
+  id         SERIAL PRIMARY KEY,
+  sorting_id INTEGER NOT NULL REFERENCES sortings(id) ON DELETE CASCADE,
+  type       TEXT NOT NULL CHECK (type IN ('started','eta','ready','undone')),
+  at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  by_id      INTEGER,
+  by_name    TEXT,
+  eta        TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_sorting_events_sorting ON sorting_events(sorting_id);
 `;
 
 async function init() {
@@ -343,7 +385,7 @@ async function init() {
 }
 
 // users without password_hash
-const SAFE_USER = 'id, name, email, role, city, phone, owner_id, can_ride, created_at';
+const SAFE_USER = 'id, name, email, role, city, phone, owner_id, can_ride, can_sort, created_at';
 
 const ROUTE_SELECT = `
   SELECT r.id, r.name, r.owner_id, r.rider_id, r.status, r.started_at, r.paused_at, r.completed_at, r.created_at,
@@ -351,7 +393,8 @@ const ROUTE_SELECT = `
          rd.name AS rider_name, ow.name AS owner_name,
          (SELECT COUNT(*)::int FROM stops s WHERE s.route_id = r.id)                 AS stop_count,
          (SELECT COUNT(*)::int FROM stops s WHERE s.route_id = r.id AND s.delivered) AS delivered_count,
-         (SELECT x.order_mode FROM runs x WHERE x.route_id = r.id AND x.finished_at IS NULL) AS order_mode
+         (SELECT x.order_mode FROM runs x WHERE x.route_id = r.id AND x.finished_at IS NULL) AS order_mode,
+         (SELECT COALESCE(array_agg(rs.user_id ORDER BY rs.user_id), '{}') FROM route_sorters rs WHERE rs.route_id = r.id) AS sorter_ids
   FROM routes r
   LEFT JOIN users rd ON rd.id = r.rider_id
   LEFT JOIN users ow ON ow.id = r.owner_id
@@ -375,6 +418,12 @@ const COMPLAINT_SELECT = `
   LEFT JOIN users rd ON rd.id = c.rider_id
   LEFT JOIN users ow ON ow.id = c.owner_id`;
 
+// KAN-68: a route's sorting in a delivery week
+const SORTING_SELECT = `
+  SELECT s.id, s.route_id, s.route_name, s.owner_id, s.iso_year, s.iso_week, s.status, s.eta, s.started_at, s.started_by_name,
+         s.ready_at, s.sorted_by_name
+  FROM sortings s`;
+
 const queries = {
   // ── Users ────────────────────────────────────────────────────────────────
   getUserByEmail: (email) => one('SELECT * FROM users WHERE email = $1', [email]),
@@ -384,6 +433,7 @@ const queries = {
   getAllOwners: () => many(`
     SELECT ${SAFE_USER},
            (SELECT COUNT(*)::int FROM users r  WHERE r.role = 'rider' AND r.owner_id = u.id) AS rider_count,
+           (SELECT COUNT(*)::int FROM users s  WHERE s.role = 'sorter' AND s.owner_id = u.id) AS sorter_count,
            (SELECT COUNT(*)::int FROM routes t WHERE t.owner_id = u.id)                      AS route_count
     FROM users u WHERE u.role = 'route_owner' ORDER BY u.id`),
 
@@ -395,6 +445,24 @@ const queries = {
     (await one(`SELECT COUNT(*)::int AS n FROM users WHERE role = 'rider' AND owner_id = $1`, [Number(owner_id)])).n,
 
   getAllRiders: () => many(`SELECT ${SAFE_USER} FROM users WHERE role = 'rider' ORDER BY id`),
+
+  // KAN-68: everyone who sorts for a route owner: their sorter accounts, their riders with the Sorter role, and the owner
+  // themselves when they have it. kind: 'sorter' | 'rider' | 'owner'.
+  getSortersByOwner: (owner_id) => many(`
+    SELECT ${SAFE_USER}, CASE WHEN role = 'route_owner' THEN 'owner' ELSE role END AS kind FROM users
+    WHERE owner_id = $1 AND (role = 'sorter' OR (role = 'rider' AND can_sort)) OR (role = 'route_owner' AND can_sort AND id = $1)
+    ORDER BY role = 'route_owner' DESC, name, id`, [Number(owner_id)]),
+
+  // admin: every sorter, with their route owner
+  getAllSorters: () => many(`
+    SELECT u.id, u.name, u.email, u.role, u.phone, u.owner_id, u.can_sort, u.created_at,
+           CASE WHEN u.role = 'route_owner' THEN 'owner' ELSE u.role END AS kind, COALESCE(ow.name, u.name) AS owner_name
+    FROM users u LEFT JOIN users ow ON ow.id = u.owner_id
+    WHERE u.role = 'sorter' OR (u.role IN ('rider','route_owner') AND u.can_sort)
+    ORDER BY COALESCE(ow.name, u.name), u.name`),
+
+  countSortersByOwner: async (owner_id) =>
+    (await one(`SELECT COUNT(*)::int AS n FROM users WHERE role = 'sorter' AND owner_id = $1`, [Number(owner_id)])).n,
 
   // KAN-46 riders directory (admin). Everyone who delivers: riders, plus route owners with the Rider role, who ride
   // all their own routes. Riders have no city of their own, so their cities are those of their routes.
@@ -548,9 +616,9 @@ const queries = {
   createUser: async (name, email, password_hash, role, extra = {}) => {
     try {
       return await one(
-        `INSERT INTO users (name, email, password_hash, role, city, phone, owner_id, can_ride)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-        [name, email, password_hash, role, extra.city || '', extra.phone || '', extra.owner_id ?? null, !!extra.can_ride]
+        `INSERT INTO users (name, email, password_hash, role, city, phone, owner_id, can_ride, can_sort)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [name, email, password_hash, role, extra.city || '', extra.phone || '', extra.owner_id ?? null, !!extra.can_ride, !!extra.can_sort]
       );
     } catch (e) {
       if (e.code === '23505') throw new Error('EMAIL_EXISTS');
@@ -561,9 +629,10 @@ const queries = {
   // only the fields that are provided get changed
   updateUser: (id, data) => one(
     `UPDATE users SET name = COALESCE($2, name), city = COALESCE($3, city),
-                      phone = COALESCE($4, phone), email = COALESCE($5, email), can_ride = COALESCE($6, can_ride)
+                      phone = COALESCE($4, phone), email = COALESCE($5, email), can_ride = COALESCE($6, can_ride),
+                      can_sort = COALESCE($7, can_sort)
      WHERE id = $1 RETURNING ${SAFE_USER}`,
-    [Number(id), data.name ?? null, data.city ?? null, data.phone ?? null, data.email ?? null, data.can_ride ?? null]
+    [Number(id), data.name ?? null, data.city ?? null, data.phone ?? null, data.email ?? null, data.can_ride ?? null, data.can_sort ?? null]
   ),
 
   // routes.rider_id is ON DELETE SET NULL, so their routes become unassigned
@@ -576,7 +645,7 @@ const queries = {
     try {
       await client.query('BEGIN');
       await client.query('DELETE FROM routes WHERE owner_id = $1', [Number(id)]);
-      await client.query("DELETE FROM users WHERE role = 'rider' AND owner_id = $1", [Number(id)]);
+      await client.query("DELETE FROM users WHERE role IN ('rider','sorter') AND owner_id = $1", [Number(id)]);
       await client.query("DELETE FROM users WHERE role = 'route_owner' AND id = $1", [Number(id)]);
       await client.query('COMMIT');
     } catch (e) { await client.query('ROLLBACK'); throw e; }
@@ -612,6 +681,17 @@ const queries = {
 
   getRoadPath: async (id) => (await one('SELECT road_path FROM routes WHERE id = $1', [Number(id)]))?.road_path || null,
   setRoadPath: (id, roadPath) => q('UPDATE routes SET road_path = $2 WHERE id = $1', [Number(id), JSON.stringify(roadPath)]),
+
+  // KAN-68: a route's sorters are replaced by `ids`; a person who loses the Sorter role comes off all routes
+  setRouteSorters: (route_id, ids) => tx(async (c) => {
+    await c.query('DELETE FROM route_sorters WHERE route_id = $1', [Number(route_id)]);
+    if (ids.length) await c.query('INSERT INTO route_sorters (route_id, user_id) SELECT $1, unnest($2::int[]) ON CONFLICT DO NOTHING', [Number(route_id), ids]);
+  }),
+  removeSorterFromRoutes: (user_id) => q('DELETE FROM route_sorters WHERE user_id = $1', [Number(user_id)]),
+  getRoutesForSorter: (user_id) => many(`${ROUTE_SELECT} WHERE r.id IN (SELECT route_id FROM route_sorters WHERE user_id = $1) ORDER BY r.name`, [Number(user_id)]),
+  getRouteSorterNames: (route_ids) => many(`
+    SELECT rs.route_id, u.id, u.name FROM route_sorters rs JOIN users u ON u.id = rs.user_id
+    WHERE rs.route_id = ANY($1::int[]) ORDER BY u.name`, [route_ids]),
 
   assignRoute: (rider_id, route_id) => q('UPDATE routes SET rider_id = $1 WHERE id = $2', [rider_id ? Number(rider_id) : null, Number(route_id)]),
 
@@ -809,6 +889,7 @@ const queries = {
       insertLists: await del(`DELETE FROM insert_lists WHERE created_at < now() - interval '1 year'
                                OR (status = 'draft' AND kd_week_window_end(iso_year, iso_week) < now() - interval '7 days')`),
       insertReads: await del("DELETE FROM insert_usage WHERE at < now() - interval '1 year'"),
+      sortings:    await del("DELETE FROM sortings WHERE started_at < now() - interval '1 year'"),
     };
   },
 
@@ -946,6 +1027,34 @@ const queries = {
     LEFT JOIN insert_lists l ON l.id = u.list_id
     WHERE u.at > now() - interval '1 year'
     ORDER BY u.at DESC`),
+
+  // ── Sorting (KAN-68) ─────────────────────────────────────────────────────
+  // the sortings of these routes in one delivery week
+  getSortings: (route_ids, iso_year, iso_week) => many(
+    `${SORTING_SELECT} WHERE s.route_id = ANY($1::int[]) AND s.iso_year = $2 AND s.iso_week = $3`, [route_ids, Number(iso_year), Number(iso_week)]),
+  getSorting: (route_id, iso_year, iso_week) => one(
+    `${SORTING_SELECT} WHERE s.route_id = $1 AND s.iso_year = $2 AND s.iso_week = $3`, [Number(route_id), Number(iso_year), Number(iso_week)]),
+
+  // a route's sorting for the week starts (status 'sorting' with an eta) or is marked ready straight away
+  createSorting: (route, week, { status, eta }, by) => tx(async (c) => {
+    const ready = status === 'ready';
+    const { rows: [{ id }] } = await c.query(`
+      INSERT INTO sortings (route_id, route_name, owner_id, iso_year, iso_week, status, eta, started_by_id, started_by_name,
+                            ready_at, sorted_by_id, sorted_by_name)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $10 THEN now() END, CASE WHEN $10 THEN $8::int END, CASE WHEN $10 THEN $9 END)
+      RETURNING id`,
+      [route.id, route.name, route.owner_id, week.iso_year, week.iso_week, status, eta, by.id, by.name, ready]);
+    await c.query('INSERT INTO sorting_events (sorting_id, type, by_id, by_name, eta) VALUES ($1,$2,$3,$4,$5)', [id, ready ? 'ready' : 'started', by.id, by.name, eta]);
+    return id;
+  }),
+
+  // type 'eta': a new expected time; 'ready': sorted; 'undone': back to sorting
+  updateSorting: (id, type, eta, by) => tx(async (c) => {
+    if (type === 'eta')    await c.query("UPDATE sortings SET eta = $2, updated_at = now() WHERE id = $1", [id, eta]);
+    if (type === 'ready')  await c.query("UPDATE sortings SET status = 'ready', ready_at = now(), sorted_by_id = $2, sorted_by_name = $3, updated_at = now() WHERE id = $1", [id, by.id, by.name]);
+    if (type === 'undone') await c.query("UPDATE sortings SET status = 'sorting', ready_at = NULL, sorted_by_id = NULL, sorted_by_name = NULL, updated_at = now() WHERE id = $1", [id]);
+    await c.query('INSERT INTO sorting_events (sorting_id, type, by_id, by_name, eta) VALUES ($1,$2,$3,$4,$5)', [id, type, by.id, by.name, eta ?? null]);
+  }),
 
   // ── Location ─────────────────────────────────────────────────────────────
   insertPing: (route_id, rider_id, lat, lng) =>
