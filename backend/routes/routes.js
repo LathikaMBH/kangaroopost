@@ -3,6 +3,7 @@ const wrap = require('../middleware/async');
 const { queries } = require('../database');
 const { auth, ownerOrAdmin } = require('../middleware/auth');
 const { canView, canManage, loadRoute, checkRiderForRoute } = require('../middleware/access');
+const { routeName, ROUTE_NAME_FORMAT } = require('../lib/inserts');
 
 // List: each role only ever gets its own routes
 router.get('/', auth, wrap(async (req, res) => {
@@ -36,8 +37,8 @@ async function logReassign(route, rider_id, user) {
 }
 
 router.post('/', auth, ownerOrAdmin, wrap(async (req, res) => {
-  const name = String(req.body.name ?? '').trim();
-  if (!name) return res.status(400).json({ error: 'Name required' });
+  const name = routeName(req.body.name);
+  if (!name) return res.status(400).json({ error: ROUTE_NAME_FORMAT });
   const city = await checkCity(res, req.body.city_id);
   if (!city) return;
   let owner_id = req.user.id;
@@ -65,8 +66,14 @@ router.put('/:id', auth, ownerOrAdmin, wrap(async (req, res) => {
     if (!city) return;
     newCity = city.id;
   }
+  // a new name must be in the form "Name [route code]"; a name from before that rule may stay as it is
+  let newName = route.name;
+  if (name !== undefined && String(name).trim() && String(name).trim() !== route.name) {
+    newName = routeName(name);
+    if (!newName) return res.status(400).json({ error: ROUTE_NAME_FORMAT });
+  }
   await logReassign(route, newRider, req.user);
-  res.json(await queries.updateRoute(route.id, { name: String(name ?? '').trim() || route.name, rider_id: newRider, city_id: newCity }));
+  res.json(await queries.updateRoute(route.id, { name: newName, rider_id: newRider, city_id: newCity }));
 }));
 
 router.delete('/:id', auth, ownerOrAdmin, wrap(async (req, res) => {

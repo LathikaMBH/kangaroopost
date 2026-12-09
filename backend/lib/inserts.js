@@ -9,6 +9,14 @@ const normCode = s => String(s ?? '').trim().toUpperCase().replace(/\s*[_\-â€“â€
 // the code in brackets in a route's name, or null
 const routeCode = name => { const m = /\[([^\]]+)\]/.exec(String(name ?? '')); return m ? normCode(m[1]) || null : null; };
 
+// Route names have a fixed form, "Name [route code]" (e.g. "Kortela [28-28401]"), so a paper finds its route. Returns the
+// tidied name ("Kortela  [28_28401] " -> "Kortela [28-28401]"), or null when the name is not in that form.
+const ROUTE_NAME_FORMAT = 'Use the form Name [route code], e.g. Kortela [28-28401]';
+function routeName(name) {
+  const m = /^(.*?\S)\s*\[\s*(\d+)\s*[-_]\s*(\d+)\s*\]$/.exec(String(name ?? '').trim());
+  return m ? `${m[1].replace(/\s+/g, ' ')} [${m[2]}-${m[3]}]` : null;
+}
+
 // "9.12.2026" (or 2026-12-09) -> "2026-12-09", null when it is not a real date
 function parseDate(s) {
   const t = String(s ?? '').trim();
@@ -75,4 +83,4 @@ function cleanList(d = {}) {
 // Claude Sonnet 5.5: $2 per million input tokens, $10 per million output tokens
 const costUsd = (usage = {}) => ((usage.input_tokens || 0) * 2 + (usage.output_tokens || 0) * 10) / 1e6;
 
-module.exports = { normCode, routeCode, parseDate, isoWeek, deliveryWeek, parseWeek, cleanList, costUsd };
+module.exports = { normCode, routeCode, routeName, ROUTE_NAME_FORMAT, parseDate, isoWeek, deliveryWeek, parseWeek, cleanList, costUsd };
