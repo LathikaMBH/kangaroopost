@@ -19,7 +19,12 @@ export default function CreateRoute({ base = '/owner' }) {
   const insertMode = Boolean(id && insertPos);
   const [newAddress, setNewAddress] = useState('');
 
-  const [routeName, setRouteName] = useState('');
+  // the route's name is "Name [route code]" (KAN-67): the code links the weekly insert paper to the route
+  const [routeTitle, setRouteTitle] = useState('');
+  const [routeCode, setRouteCode] = useState('');
+  const routeName = `${routeTitle.trim()} [${routeCode.trim()}]`;
+  const nameError = !routeTitle.trim() ? 'Please enter the route name'
+    : !/^\d+\s*[-_]\s*\d+$/.test(routeCode.trim()) ? 'Please enter the route code, e.g. 28-28401' : null;
   const [cityId, setCityId] = useState(null);       // region -> city the route is in
   const [stops, setStops] = useState([]);
   const [gpsPos, setGpsPos] = useState(null);
@@ -36,7 +41,8 @@ export default function CreateRoute({ base = '/owner' }) {
   useEffect(() => {
     if (!isEdit) return;
     api.getRoute(id).then(r => {
-      setRouteName(r.name);
+      const m = /^(.*?)\s*\[([^\]]*)\]\s*$/.exec(r.name || '');
+      setRouteTitle(m ? m[1] : r.name || ''); setRouteCode(m ? m[2] : '');
       setCityId(r.city_id);
       setStops(r.stops || []);
       setSavedPath(r.road_path || null);
@@ -64,13 +70,14 @@ export default function CreateRoute({ base = '/owner' }) {
   // Ensure route exists in DB before adding stops
   const ensureRoute = async () => {
     if (routeId) return routeId;
-    const r = await api.createRoute({ name: routeName || 'New Route', city_id: cityId });
+    const r = await api.createRoute({ name: routeName, city_id: cityId });
     setRouteId(r.id);
     return r.id;
   };
 
   // Adds a stop at (lat, lng): at the end normally, or at the chosen position when opened from a "+".
   const addStop = async (lat, lng) => {
+    if (!routeId && nameError) return alert(nameError);
     if (!routeId && !cityId) return alert('Please choose the region and city of this route first');
     try {
       const rId = await ensureRoute();
@@ -122,7 +129,7 @@ export default function CreateRoute({ base = '/owner' }) {
   const sideValue = s => !s.side_manual ? 'auto' : s.side_bearing == null ? 'none' : String((Math.round(s.side_bearing / 90) % 4) * 90);
 
   const saveRoute = async () => {
-    if (!routeName.trim()) return alert('Please enter a route name');
+    if (nameError) return alert(nameError);
     if (!cityId) return alert('Please choose the region and city of this route');
     if (stops.length === 0) return alert('Please add at least one stop');
     setSaving(true);
@@ -156,8 +163,10 @@ export default function CreateRoute({ base = '/owner' }) {
       {/* Header */}
       <div style={{ padding:'56px 22px 12px', display:'flex', alignItems:'center', gap:12, flexShrink:0 }}>
         <button className="back-btn" onClick={() => navigate(insertMode ? `${base}/routes/${id}` : `${base}/routes`)}><i className="ti ti-arrow-left" /></button>
-        <input className="input" style={{ flex:1, borderColor:'var(--pr)' }}
-          placeholder="Route name e.g. Rauma North" value={routeName} onChange={e => setRouteName(e.target.value)} />
+        <input className="input" style={{ flex:1, minWidth:0, borderColor:'var(--pr)' }} aria-label="Route name"
+          placeholder="Name e.g. Kortela" value={routeTitle} onChange={e => setRouteTitle(e.target.value)} />
+        <input className="input" style={{ width:112, flexShrink:0, borderColor:'var(--pr)' }} aria-label="Route code"
+          placeholder="Code 28-28401" value={routeCode} onChange={e => setRouteCode(e.target.value)} />
       </div>
 
       {!insertMode && <AreaPicker cityId={cityId} onChange={setCityId} style={{ margin:'0 22px 10px', flexShrink:0 }} />}
