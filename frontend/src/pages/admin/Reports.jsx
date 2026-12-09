@@ -13,6 +13,7 @@ export const REPORT_PAGES = [
   { path:'/admin/reports/complaints', label:'Complaints' },
   { path:'/admin/reports/riders',  label:'Riders directory' },
   { path:'/admin/reports/inserts', label:'Insert lists' },
+  { path:'/admin/reports/payouts', label:'Payouts' },   // KAN-69
 ];
 
 // The phone has no sidebar sub-menu, so every report page starts with this switcher

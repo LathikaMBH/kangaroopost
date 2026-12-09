@@ -4,6 +4,7 @@ const { queries } = require('../database');
 const { auth, ownerOrAdmin } = require('../middleware/auth');
 const { canView, canManage, loadRoute, checkRiderForRoute, checkSortersForRoute } = require('../middleware/access');
 const { routeName, ROUTE_NAME_FORMAT } = require('../lib/inserts');
+const { parseEuros } = require('../lib/payouts');
 
 // List: each role only ever gets its own routes
 router.get('/', auth, wrap(async (req, res) => {
@@ -75,6 +76,16 @@ router.put('/:id', auth, ownerOrAdmin, wrap(async (req, res) => {
   }
   await logReassign(route, newRider, req.user);
   res.json(await queries.updateRoute(route.id, { name: newName, rider_id: newRider, city_id: newCity }));
+}));
+
+// KAN-69: the route's prices in euros per delivery week, body { delivery_price, sorting_price } (empty clears one).
+// Weeks already delivered or sorted keep the price they had.
+router.put('/:id/prices', auth, ownerOrAdmin, wrap(async (req, res) => {
+  const route = await loadRoute(req, res, req.params.id, canManage);
+  if (!route) return;
+  const delivery = parseEuros(req.body?.delivery_price), sorting = parseEuros(req.body?.sorting_price);
+  if (Number.isNaN(delivery) || Number.isNaN(sorting)) return res.status(400).json({ error: 'Enter a price in euros, e.g. 45 or 45,50' });
+  res.json(await queries.setRoutePrices(route.id, delivery, sorting));
 }));
 
 // KAN-68: the route's sorters, replaced by body { sorter_ids: [...] }

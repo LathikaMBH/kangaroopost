@@ -43,6 +43,7 @@ app.use('/api/owner/reports', require('./routes/ownerReports')); // route owner 
 app.use('/api/rider/reports', require('./routes/riderReports')); // rider reports in the app
 app.use('/api/inserts',  require('./routes/inserts'));   // weekly insert lists (KAN-67)
 app.use('/api/sorting',  require('./routes/sorting'));   // sorters and the sorting status of routes (KAN-68)
+app.use('/api/payouts',  require('./routes/payouts'));   // monthly payouts of riders and sorters (KAN-69)
 app.use('/api/catalog',  require('./routes/catalog'));   // the website's server only (X-Api-Key)
 app.use('/api/website',  require('./routes/website'));   // the website's server only (X-Api-Key)
 app.use('/api/reports',  require('./routes/reports'));   // the website's server only (X-Api-Key), for its admin

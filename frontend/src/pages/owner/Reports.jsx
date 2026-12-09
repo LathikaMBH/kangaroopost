@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
+import { OwnerPayouts } from '../../components/Payouts';
 import {
   time, day, weekKey, weekLabel, rangeLabel, pct, hours, MUTED, SELECT, Outcome, WeekPicker, WeekRangePicker,
   riderTotals, STATUS_LABEL, StatusText, ReportTabs,
@@ -17,6 +18,7 @@ export const OWNER_REPORT_PAGES = [
   { path:'/owner/reports/missed',     label:'Missed stops' },
   { path:'/owner/reports/riders',     label:'Riders' },
   { path:'/owner/reports/complaints', label:'Complaints' },
+  { path:'/owner/reports/payouts',    label:'Payouts' },   // KAN-69
 ];
 
 
@@ -238,7 +240,7 @@ function ComplaintsLog() {
   </>;
 }
 
-const VIEWS = { '/owner/reports': WeeklySummary, '/owner/reports/missed': MissedStops, '/owner/reports/riders': RiderPerformance, '/owner/reports/complaints': ComplaintsLog };
+const VIEWS = { '/owner/reports': WeeklySummary, '/owner/reports/missed': MissedStops, '/owner/reports/riders': RiderPerformance, '/owner/reports/complaints': ComplaintsLog, '/owner/reports/payouts': OwnerPayouts };
 
 export default function OwnerReports() {
   const navigate = useNavigate();
