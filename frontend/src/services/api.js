@@ -45,6 +45,7 @@ export default {
   updateSorter:  (id, d)    => api.put(`/users/sorters/${id}`, d),
   deleteSorter:  (id)       => api.delete(`/users/sorters/${id}`),
   setRouteSorters: (id, sorter_ids) => api.put(`/routes/${id}/sorters`, { sorter_ids }),
+  setRoutePrices: (id, d)   => api.put(`/routes/${id}/prices`, d),   // KAN-69: { delivery_price, sorting_price } euros
   // Routes
   getRoutes:     ()         => api.get('/routes'),
   getRoute:      (id)       => api.get(`/routes/${id}`),
@@ -113,4 +114,13 @@ export default {
   setSortingEta:      (id, eta) => api.post(`/sorting/route/${id}/eta`, { eta }),
   markSorted:         (id)     => api.post(`/sorting/route/${id}/ready`),
   undoSorted:         (id)     => api.post(`/sorting/route/${id}/undo`),
+  // Monthly payouts of riders and sorters (KAN-69). month: "2026-12"
+  getPayoutMonths:    ()       => api.get('/payouts/months'),
+  getPayouts:         (month, owner_id) => api.get('/payouts', { params: { month, ...(owner_id && { owner_id }) } }),
+  exportPayouts:      (month, owner_id) => api.get('/payouts/export', { params: { month, ...(owner_id && { owner_id }) }, responseType: 'blob' }),
+  getMyPay:           (month)  => api.get('/payouts/mine', { params: { month } }),
+  addPayoutAdjustment: (d)     => api.post('/payouts/adjustments', d),   // { month, user_id, amount, note }
+  deletePayoutAdjustment: (id) => api.delete(`/payouts/adjustments/${id}`),
+  markPaid:           (month, user_id) => api.post('/payouts/paid', { month, user_id }),
+  unmarkPaid:         (month, owner_id, user_id) => api.delete('/payouts/paid', { params: { month, owner_id, user_id } }),
 };

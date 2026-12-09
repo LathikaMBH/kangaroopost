@@ -71,6 +71,9 @@ export default function Layout({ children }) {
           <button className={`nav-btn ${loc.pathname==='/sorter'?'active':''}`} onClick={() => navigate('/sorter')}>
             <i className="ti ti-home" /><span>Home</span>
           </button>
+          <button className={`nav-btn ${loc.pathname==='/sorter/pay'?'active':''}`} onClick={() => navigate('/sorter/pay')}>
+            <i className="ti ti-coin-euro" /><span>My pay</span>
+          </button>
           <button className="nav-btn" onClick={() => { logout(); navigate('/login'); }}>
             <i className="ti ti-logout" /><span>Logout</span>
           </button>
@@ -83,6 +86,9 @@ export default function Layout({ children }) {
           </button>
           <button className={`nav-btn ${loc.pathname.startsWith('/rider/reports')?'active':''}`} onClick={() => navigate('/rider/reports')}>
             <i className="ti ti-report-analytics" /><span>My reports</span>
+          </button>
+          <button className={`nav-btn ${loc.pathname==='/rider/pay'?'active':''}`} onClick={() => navigate('/rider/pay')}>
+            <i className="ti ti-coin-euro" /><span>My pay</span>
           </button>
           <button className="nav-btn" onClick={() => { logout(); navigate('/login'); }}>
             <i className="ti ti-logout" /><span>Logout</span>

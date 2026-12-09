@@ -23,6 +23,8 @@ import OwnerReports   from './pages/owner/Reports';
 import OwnerInserts, { InsertList } from './pages/owner/Inserts';
 import OwnerSorters   from './pages/owner/Sorters';
 import SorterDashboard from './pages/sorter/Dashboard';
+import PayoutsReport   from './pages/admin/PayoutsReport';
+import { MyPay }       from './components/Payouts';
 // Shared route pages (owner uses master's pages)
 import MasterRoutes   from './pages/master/Routes';
 import CreateRoute    from './pages/master/CreateRoute';
@@ -62,6 +64,7 @@ function AppRoutes() {
       <Route path="/admin/reports/rider-performance" element={<Guard roles={['admin']}><Layout><RiderPerformanceReport /></Layout></Guard>} />
       <Route path="/admin/reports/complaints" element={<Guard roles={['admin']}><Layout><ComplaintsReport /></Layout></Guard>} />
       <Route path="/admin/reports/inserts" element={<Guard roles={['admin']}><Layout><InsertsReport /></Layout></Guard>} />
+      <Route path="/admin/reports/payouts" element={<Guard roles={['admin']}><Layout><PayoutsReport /></Layout></Guard>} />
 
       {/* Route Owner */}
       <Route path="/owner"                   element={<Guard roles={['route_owner']}><Layout><OwnerDashboard /></Layout></Guard>} />
@@ -80,9 +83,11 @@ function AppRoutes() {
       <Route path="/rider"                        element={<Guard roles={['rider']}><Layout><RiderDashboard /></Layout></Guard>} />
       <Route path="/rider/navigate/:routeId"      element={<Guard roles={['rider']}><Layout><RiderNavigate /></Layout></Guard>} />
       <Route path="/rider/reports/*"              element={<Guard roles={['rider']}><Layout><RiderReports /></Layout></Guard>} />
+      <Route path="/rider/pay"                    element={<Guard roles={['rider']}><Layout><MyPay /></Layout></Guard>} />
 
       {/* Sorter (KAN-68) */}
       <Route path="/sorter"                       element={<Guard roles={['sorter']}><Layout><SorterDashboard /></Layout></Guard>} />
+      <Route path="/sorter/pay"                   element={<Guard roles={['sorter']}><Layout><MyPay /></Layout></Guard>} />
 
       {/* anything else: back to the user's home (or the login page) */}
       <Route path="*" element={<Navigate to={home} replace />} />
