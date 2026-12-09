@@ -14,11 +14,13 @@ const loginLimiter = rateLimit({
 });
 
 // The roles an account may sign in as. Admin signs in only as admin; a route owner may also sign in as a rider when
-// admin gave them the Rider role.
-const rolesOf = user => user.role === 'route_owner' && user.can_ride ? ['route_owner', 'rider'] : [user.role];
+// they have the Rider role, and a route owner or a rider as a sorter when they have the Sorter role (KAN-68).
+const rolesOf = user => [user.role,
+  ...(user.role === 'route_owner' && user.can_ride ? ['rider'] : []),
+  ...(['route_owner', 'rider'].includes(user.role) && user.can_sort ? ['sorter'] : [])];
 // compared against when the email has no account, so that case takes as long as a wrong password
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
-const ROLE_NAMES = { admin: 'Admin', route_owner: 'Route owner', rider: 'Rider' };
+const ROLE_NAMES = { admin: 'Admin', route_owner: 'Route owner', rider: 'Rider', sorter: 'Sorting' };
 
 router.post('/login', loginLimiter, wrap(async (req, res) => {
   const { email, password, role } = req.body;
@@ -34,8 +36,8 @@ router.post('/login', loginLimiter, wrap(async (req, res) => {
   if (!role && user.role !== 'admin') return res.status(400).json({ error: 'Please select role' });
   if (role && !rolesOf(user).includes(role)) return res.status(403).json({ error: `This account does not have the ${ROLE_NAMES[role] || role} role` });
   const actAs = role || user.role;
-  // A route owner riding gets the rider views, over all the routes they own (see access.js)
-  const acting_owner = user.role === 'route_owner' && actAs === 'rider';
+  // A route owner riding (or sorting) gets the rider (or sorter) views, over all the routes they own (see access.js)
+  const acting_owner = user.role === 'route_owner' && actAs !== 'route_owner';
   const owner_id = acting_owner ? user.id : user.owner_id;
 
   const token = jwt.sign(

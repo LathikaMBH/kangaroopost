@@ -6,6 +6,19 @@ import PasswordField, { CredentialsNotice, ResetPassword } from '../../component
 import PhoneInput, { toE164 } from '../../components/PhoneInput';
 import { TrashIcon, ACTION_BTN, DELETE_BTN } from '../../components/RowActions';
 
+// KAN-68: Riders and Sorters are two pages of the owner's people
+export function PeopleTabs({ active }) {
+  const navigate = useNavigate();
+  return (
+    <div role="tablist" style={{ display:'flex', gap:6, background:'var(--card)', border:'1px solid var(--border)', borderRadius:12, padding:4, marginBottom:14 }}>
+      {[['riders', 'Riders', 'ti-bike'], ['sorters', 'Sorters', 'ti-stack-2']].map(([k, label, icon]) => (
+        <button key={k} role="tab" aria-selected={active === k} className={`btn btn-sm ${active === k ? 'btn-primary' : 'btn-ghost'}`} style={{ flex:1, border:'none' }}
+          onClick={() => active !== k && navigate(`/owner/${k}`)}><i className={`ti ${icon}`} /> {label}</button>
+      ))}
+    </div>
+  );
+}
+
 function RiderEditForm({ rider, onSaved, onCancel }) {
   const [form, setForm] = useState({ name: rider.name || '', email: rider.email || '', phone: toE164(rider.phone || '') });
   const [error, setError] = useState('');
@@ -90,6 +103,7 @@ export default function OwnerRiders() {
       </div>
 
       <div style={{ padding:'0 22px' }}>
+        <PeopleTabs active="riders" />
         {/* Limit info */}
         <div style={{ background:'var(--card)', borderRadius:14, padding:'10px 14px', marginBottom:16, border:'1px solid var(--border)', display:'flex', alignItems:'center', gap:10 }}>
           <div style={{ flex:1 }}>

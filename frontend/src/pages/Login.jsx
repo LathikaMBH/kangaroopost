@@ -30,7 +30,7 @@ export default function Login() {
   // already signed in: go to the dashboard (skipped mid-submit so handleSubmit can pick the rider's active route)
   if (authLoading) return null;
   if (user && !loading) {
-    const home = user.role==='admin' ? '/admin' : user.role==='route_owner' ? '/owner' : '/rider';
+    const home = user.role==='admin' ? '/admin' : user.role==='route_owner' ? '/owner' : user.role==='sorter' ? '/sorter' : '/rider';
     return <Navigate to={home} replace />;
   }
 
@@ -49,6 +49,7 @@ export default function Login() {
       const user = await login(email, password, role);
       if (user.role === 'admin')       navigate('/admin');
       else if (user.role === 'route_owner') navigate('/owner');
+      else if (user.role === 'sorter') navigate('/sorter');
       else navigate(await activeRoutePath());
     } catch (err) { setError(err.error || 'Login failed'); }
     finally { setLoading(false); }
@@ -78,6 +79,7 @@ export default function Login() {
             <option value="admin">Admin</option>
             <option value="route_owner">Route owner</option>
             <option value="rider">Rider</option>
+            <option value="sorter">Sorting</option>
           </select>
         </div>
         {error && <div style={{ background:'var(--red-tint)', border:'1px solid #C2343855', borderRadius:12, padding:'10px 14px', color:'var(--red)', fontSize:13 }}><i className="ti ti-alert-triangle" /> {error}</div>}

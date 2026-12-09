@@ -135,8 +135,8 @@ export default function AdminOwners() {
     if (expanded === id) { setExpanded(null); return; }
     setExpanded(id);
     if (!riderMap[id]) {
-      const riders = await api.getOwnerRiders(id);
-      setRiderMap(p => ({ ...p, [id]: riders }));
+      const [riders, sorters] = await Promise.all([api.getOwnerRiders(id), api.getSorters(id).catch(() => [])]);
+      setRiderMap(p => ({ ...p, [id]: riders, [`s${id}`]: sorters }));   // KAN-68: and the owner's sorters
     }
   };
 
@@ -178,6 +178,7 @@ export default function AdminOwners() {
               <div style={{ textAlign:'right', flexShrink:0 }}>
                 <div style={{ color:'var(--pl)', fontWeight:700, fontSize:14 }}>{o.route_count} routes</div>
                 <div style={{ color:'var(--mut)', fontSize:11 }}>{o.rider_count}/5 riders</div>
+                {o.sorter_count > 0 && <div style={{ color:'var(--mut)', fontSize:11 }}>{o.sorter_count} sorters</div>}
                 <i className={`ti ti-chevron-${expanded===o.id?'up':'down'}`} style={{ color:'var(--mut)', fontSize:14 }} />
               </div>
             </div>
@@ -202,6 +203,26 @@ export default function AdminOwners() {
                   </div>
                   {resetFor === `riders:${r.id}` && (
                     <div style={{ paddingBottom:10 }}><ResetPassword user={r} onSubmit={pw => api.resetPassword('riders', r.id, pw)} onClose={() => setResetFor(null)} /></div>
+                  )}
+                  </div>
+                ))}
+                <div className="section-label" style={{ margin:'14px 0 8px' }}>Sorters</div>
+                {(riderMap[`s${o.id}`] || []).length === 0 && <div style={{ color:'var(--mut)', fontSize:13 }}>No sorters</div>}
+                {(riderMap[`s${o.id}`] || []).map(s => (
+                  <div key={s.id} data-testid="admin-sorter" style={{ borderBottom:'1px solid var(--border)' }}>
+                  <div style={{ display:'flex', alignItems:'center', gap:10, padding:'8px 0' }}>
+                    <div style={{ width:32, height:32, borderRadius:10, background:'var(--el)', border:'1px solid var(--border)', display:'flex', alignItems:'center', justifyContent:'center', color:'var(--pl)', fontWeight:700, fontSize:14, flexShrink:0 }}>{s.name[0]}</div>
+                    <div style={{ flex:1 }}>
+                      <div style={{ fontSize:13, fontWeight:500 }}>{s.name}</div>
+                      <div style={{ fontSize:11, color:'var(--mut)' }}>{s.email}{s.phone && ` · ${s.phone}`}</div>
+                    </div>
+                    <span className="badge badge-mailbox" style={{ fontSize:10 }}><i className="ti ti-stack-2" style={{ fontSize:10 }} /> {s.kind === 'owner' ? 'Owner · Sorter' : s.kind === 'rider' ? 'Rider · Sorter' : 'Sorter'}</span>
+                    {s.kind === 'sorter' && <button className="btn btn-ghost btn-sm" title="Reset password" aria-label={`Reset password for ${s.name}`} style={{ padding:'6px 10px' }} onClick={() => toggleReset(`sorters:${s.id}`)}>
+                      <i className="ti ti-key" style={{ fontSize:14 }} />
+                    </button>}
+                  </div>
+                  {resetFor === `sorters:${s.id}` && (
+                    <div style={{ paddingBottom:10 }}><ResetPassword user={s} onSubmit={pw => api.resetPassword('sorters', s.id, pw)} onClose={() => setResetFor(null)} /></div>
                   )}
                   </div>
                 ))}

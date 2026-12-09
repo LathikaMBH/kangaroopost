@@ -31,7 +31,7 @@ export default {
   updateOwner:   (id, d)    => api.put(`/users/owners/${id}`, d),
   deleteOwner:   (id)       => api.delete(`/users/owners/${id}`),
   getOwnerRiders:(id)       => api.get(`/users/owners/${id}/riders`),
-  resetPassword: (kind, id, password) => api.post(`/users/${kind}/${id}/password`, { password }), // kind: 'owners' | 'riders'
+  resetPassword: (kind, id, password) => api.post(`/users/${kind}/${id}/password`, { password }), // kind: 'owners' | 'riders' | 'sorters'
   // Riders (owner)
   getRiders:     ()         => api.get('/users/riders'),
   createRider:   (d)        => api.post('/users/riders', d),
@@ -39,6 +39,12 @@ export default {
   stopRiding:    ()         => api.delete('/users/me/ride'),
   updateRider:   (id, d)    => api.put(`/users/riders/${id}`, d),
   deleteRider:   (id)       => api.delete(`/users/riders/${id}`),
+  // Sorters (KAN-68): the owner's sorter accounts, riders with the Sorter role, and the owner themselves
+  getSorters:    (owner_id) => api.get('/users/sorters', { params: owner_id ? { owner_id } : {} }),
+  createSorter:  (d)        => api.post('/users/sorters', d),
+  updateSorter:  (id, d)    => api.put(`/users/sorters/${id}`, d),
+  deleteSorter:  (id)       => api.delete(`/users/sorters/${id}`),
+  setRouteSorters: (id, sorter_ids) => api.put(`/routes/${id}/sorters`, { sorter_ids }),
   // Routes
   getRoutes:     ()         => api.get('/routes'),
   getRoute:      (id)       => api.get(`/routes/${id}`),
@@ -100,4 +106,11 @@ export default {
   deleteInsertList:   (id)     => api.delete(`/inserts/${id}`),
   getRouteInserts:    (routeId) => api.get(`/inserts/route/${routeId}/current`),
   getInsertUsage:     ()       => api.get('/inserts/usage'),
+  // Sorting this delivery week (KAN-68). eta: an ISO time
+  getSorting:         ()       => api.get('/sorting'),
+  getRouteSorting:    (id)     => api.get(`/sorting/route/${id}`),
+  startSorting:       (id, eta) => api.post(`/sorting/route/${id}/start`, { eta }),
+  setSortingEta:      (id, eta) => api.post(`/sorting/route/${id}/eta`, { eta }),
+  markSorted:         (id)     => api.post(`/sorting/route/${id}/ready`),
+  undoSorted:         (id)     => api.post(`/sorting/route/${id}/undo`),
 };
