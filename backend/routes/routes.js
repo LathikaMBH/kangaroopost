@@ -2,12 +2,15 @@ const router = require('express').Router();
 const wrap = require('../middleware/async');
 const { queries } = require('../database');
 const { auth, ownerOrAdmin } = require('../middleware/auth');
-const { canView, canManage, loadRoute, checkRiderForRoute } = require('../middleware/access');
+const { canView, canManage, loadRoute, checkRiderForRoute, checkSortersForRoute } = require('../middleware/access');
+const { routeName, ROUTE_NAME_FORMAT } = require('../lib/inserts');
+const { parseEuros } = require('../lib/payouts');
 
 // List: each role only ever gets its own routes
 router.get('/', auth, wrap(async (req, res) => {
   if (req.user.role === 'admin')        return res.json(await queries.getAllRoutes());
   if (req.user.role === 'route_owner')  return res.json(await queries.getRoutesByOwner(req.user.id));
+  if (req.user.role === 'sorter')       return res.json([]); // sorters see their routes through /api/sorting (KAN-68)
   if (req.user.acting_owner === true)   return res.json(await queries.getRoutesByOwner(req.user.id)); // route owner riding
   res.json(await queries.getRoutesForRider(req.user.id));
 }));
@@ -36,8 +39,8 @@ async function logReassign(route, rider_id, user) {
 }
 
 router.post('/', auth, ownerOrAdmin, wrap(async (req, res) => {
-  const name = String(req.body.name ?? '').trim();
-  if (!name) return res.status(400).json({ error: 'Name required' });
+  const name = routeName(req.body.name);
+  if (!name) return res.status(400).json({ error: ROUTE_NAME_FORMAT });
   const city = await checkCity(res, req.body.city_id);
   if (!city) return;
   let owner_id = req.user.id;
@@ -65,8 +68,34 @@ router.put('/:id', auth, ownerOrAdmin, wrap(async (req, res) => {
     if (!city) return;
     newCity = city.id;
   }
+  // a new name must be in the form "Name [route code]"; a name from before that rule may stay as it is
+  let newName = route.name;
+  if (name !== undefined && String(name).trim() && String(name).trim() !== route.name) {
+    newName = routeName(name);
+    if (!newName) return res.status(400).json({ error: ROUTE_NAME_FORMAT });
+  }
   await logReassign(route, newRider, req.user);
-  res.json(await queries.updateRoute(route.id, { name: String(name ?? '').trim() || route.name, rider_id: newRider, city_id: newCity }));
+  res.json(await queries.updateRoute(route.id, { name: newName, rider_id: newRider, city_id: newCity }));
+}));
+
+// KAN-69: the route's prices in euros per delivery week, body { delivery_price, sorting_price } (empty clears one).
+// Weeks already delivered or sorted keep the price they had.
+router.put('/:id/prices', auth, ownerOrAdmin, wrap(async (req, res) => {
+  const route = await loadRoute(req, res, req.params.id, canManage);
+  if (!route) return;
+  const delivery = parseEuros(req.body?.delivery_price), sorting = parseEuros(req.body?.sorting_price);
+  if (Number.isNaN(delivery) || Number.isNaN(sorting)) return res.status(400).json({ error: 'Enter a price in euros, e.g. 45 or 45,50' });
+  res.json(await queries.setRoutePrices(route.id, delivery, sorting));
+}));
+
+// KAN-68: the route's sorters, replaced by body { sorter_ids: [...] }
+router.put('/:id/sorters', auth, ownerOrAdmin, wrap(async (req, res) => {
+  const route = await loadRoute(req, res, req.params.id, canManage);
+  if (!route) return;
+  const ids = await checkSortersForRoute(res, req.body?.sorter_ids, route);
+  if (!ids) return;
+  await queries.setRouteSorters(route.id, ids);
+  res.json(await queries.getRouteById(route.id));
 }));
 
 router.delete('/:id', auth, ownerOrAdmin, wrap(async (req, res) => {

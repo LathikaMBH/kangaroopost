@@ -20,6 +20,7 @@ export default function Layout({ children }) {
     { icon:'ti-home',    label:'Home',   path:'/owner' },
     { icon:'ti-map-2',   label:'Routes', path:'/owner/routes' },
     { icon:'ti-users',   label:'Riders', path:'/owner/riders' },
+    { icon:'ti-news',    label:'Inserts', path:'/owner/inserts' },
     { icon:'ti-report-analytics', label:'Reports', path:'/owner/reports' },
   ];
 
@@ -65,6 +66,19 @@ export default function Layout({ children }) {
           </button>
         </nav>
       )}
+      {user?.role === 'sorter' && (
+        <nav className="bottom-nav">
+          <button className={`nav-btn ${loc.pathname==='/sorter'?'active':''}`} onClick={() => navigate('/sorter')}>
+            <i className="ti ti-home" /><span>Home</span>
+          </button>
+          <button className={`nav-btn ${loc.pathname==='/sorter/pay'?'active':''}`} onClick={() => navigate('/sorter/pay')}>
+            <i className="ti ti-coin-euro" /><span>My pay</span>
+          </button>
+          <button className="nav-btn" onClick={() => { logout(); navigate('/login'); }}>
+            <i className="ti ti-logout" /><span>Logout</span>
+          </button>
+        </nav>
+      )}
       {user?.role === 'rider' && !isNav && (
         <nav className="bottom-nav">
           <button className={`nav-btn ${loc.pathname==='/rider'?'active':''}`} onClick={() => navigate('/rider')}>
@@ -72,6 +86,9 @@ export default function Layout({ children }) {
           </button>
           <button className={`nav-btn ${loc.pathname.startsWith('/rider/reports')?'active':''}`} onClick={() => navigate('/rider/reports')}>
             <i className="ti ti-report-analytics" /><span>My reports</span>
+          </button>
+          <button className={`nav-btn ${loc.pathname==='/rider/pay'?'active':''}`} onClick={() => navigate('/rider/pay')}>
+            <i className="ti ti-coin-euro" /><span>My pay</span>
           </button>
           <button className="nav-btn" onClick={() => { logout(); navigate('/login'); }}>
             <i className="ti ti-logout" /><span>Logout</span>

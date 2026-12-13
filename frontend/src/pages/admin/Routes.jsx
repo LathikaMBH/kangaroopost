@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { CityFilter, areaLabel } from '../../components/AreaPicker';
+import SortingStatus, { useSortingMap } from '../../components/SortingStatus';
 
 const StatusBadge = ({ status }) => {
   const m = {
@@ -15,6 +16,7 @@ const StatusBadge = ({ status }) => {
 };
 
 export default function AdminRoutes() {
+  const sortingMap = useSortingMap();   // KAN-68: each route's sorting this week
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const filterOwner = params.get('owner');
@@ -49,6 +51,7 @@ export default function AdminRoutes() {
                   Owner: <span style={{ color:'var(--pl)' }}>{r.owner_name || '—'}</span>
                   {r.rider_name && <> · Rider: <span style={{ color:'var(--sub)' }}>{r.rider_name}</span></>}
                 </div>
+                <SortingStatus sorting={sortingMap[r.id]?.sorting} hasSorter={!!sortingMap[r.id]?.has_sorter} style={{ fontSize:12, marginTop:4 }} />
               </div>
               <StatusBadge status={r.status} />
             </div>

@@ -31,6 +31,7 @@ async function loadComplaint(req, res, check) {
 router.get('/', auth, wrap(async (req, res) => {
   if (req.user.role === 'admin')       return res.json(await queries.getAllComplaints());
   if (req.user.role === 'route_owner') return res.json(await queries.getComplaintsByOwner(req.user.id));
+  if (req.user.role === 'sorter')      return res.json([]);
   res.json(await queries.getComplaintsForRider(req.user.id));
 }));
 

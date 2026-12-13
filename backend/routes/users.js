@@ -151,6 +151,89 @@ router.post('/riders/:id/password', auth, ownerOrAdmin, wrap(async (req, res) =>
   res.json({ success: true, id: rider.id, email: rider.email });
 }));
 
+// ── Sorters (KAN-68) ─────────────────────────────────────────────────────────
+// A route owner's sorters: sorter accounts they create (max 5), their riders given the Sorter role, and themselves.
+// Adding a sorter with the owner's own email, or with the email of one of their riders, gives that account the Sorter
+// role (can_sort) instead of creating a new one. Removing it takes the role away (a sorter account is deleted).
+const ownerIdFor = async (req, res) => {
+  const owner_id = req.user.role === 'admin' ? req.body?.owner_id ?? req.query.owner_id : req.user.id;
+  const owner = owner_id && await queries.getOwnerById(owner_id);
+  if (!owner) { res.status(400).json({ error: 'Route owner not found' }); return null; }
+  return owner;
+};
+
+// Loads the sorter named in the URL if the caller may manage them: a sorter account, a rider with the Sorter role, or
+// the owner themselves, all belonging to the caller (admin: anyone's).
+async function findManagedSorter(req, res) {
+  const u = await queries.getUserById(req.params.id);
+  const isSorter = u && (u.role === 'sorter' || (['rider', 'route_owner'].includes(u.role) && u.can_sort));
+  if (!isSorter) { res.status(404).json({ error: 'Sorter not found' }); return null; }
+  const ownerOfIt = u.role === 'route_owner' ? u.id : u.owner_id;
+  if (req.user.role === 'route_owner' && ownerOfIt !== req.user.id) { res.status(403).json({ error: 'Not your sorter' }); return null; }
+  return u;
+}
+
+router.get('/sorters', auth, ownerOrAdmin, wrap(async (req, res) => {
+  if (req.user.role === 'admin') return res.json(req.query.owner_id ? await queries.getSortersByOwner(req.query.owner_id) : await queries.getAllSorters());
+  res.json(await queries.getSortersByOwner(req.user.id));
+}));
+
+router.post('/sorters', auth, ownerOrAdmin, wrap(async (req, res) => {
+  const owner = await ownerIdFor(req, res);
+  if (!owner) return;
+  const email = String(req.body.email ?? '').trim().toLowerCase();
+  const existing = email && await queries.getUserByEmail(email);
+  const mine = existing && ((existing.role === 'route_owner' && existing.id === owner.id) || (existing.role === 'rider' && existing.owner_id === owner.id));
+  if (mine) {
+    if (existing.can_sort) return res.status(409).json({ error: existing.id === req.user.id ? 'You already have the Sorter role' : `${existing.name} already has the Sorter role` });
+    const u = await queries.updateUser(existing.id, { can_sort: true });
+    return res.status(201).json({ ...u, kind: existing.role === 'route_owner' ? 'owner' : 'rider', self: existing.role === 'route_owner', existing: true });
+  }
+  if (existing) return res.status(409).json({ error: 'Email already exists' });
+  if (await queries.countSortersByOwner(owner.id) >= 5) return res.status(400).json({ error: 'Maximum 5 sorters per route owner' });
+  const { name, password, phone = '' } = req.body;
+  const ph = normalizePhone(phone);
+  if (ph === null) return res.status(400).json({ error: PHONE_ERROR });
+  if (!name || !email || !password) return res.status(400).json({ error: 'Name, email and password required' });
+  if (!validPassword(password)) return res.status(400).json({ error: 'Password must be 6–100 characters' });
+  try {
+    const user = await queries.createUser(String(name).trim(), email, bcrypt.hashSync(password, 10), 'sorter', { owner_id: owner.id, phone: ph });
+    res.status(201).json({ id: user.id, name: user.name, email, role: 'sorter', kind: 'sorter', owner_id: owner.id, phone: ph });
+  } catch (e) {
+    if (e.message === 'EMAIL_EXISTS') return res.status(409).json({ error: 'Email already exists' });
+    throw e;
+  }
+}));
+
+// only sorter accounts are edited here (riders under Riders, owners under Owners)
+router.put('/sorters/:id', auth, ownerOrAdmin, wrap(async (req, res) => {
+  const u = await findManagedSorter(req, res);
+  if (!u) return;
+  if (u.role !== 'sorter') return res.status(400).json({ error: 'Edit this person under Riders' });
+  const { data, error } = profileUpdate({ ...req.body, city: undefined });
+  if (error) return res.status(400).json({ error });
+  try { res.json(await queries.updateUser(u.id, data)); }
+  catch (e) { if (e.code === '23505') return res.status(409).json({ error: 'Email already exists' }); throw e; }
+}));
+
+router.delete('/sorters/:id', auth, ownerOrAdmin, wrap(async (req, res) => {
+  const u = await findManagedSorter(req, res);
+  if (!u) return;
+  if (u.role === 'sorter') await queries.deleteUser(u.id);   // their route assignments go with them
+  else { await queries.updateUser(u.id, { can_sort: false }); await queries.removeSorterFromRoutes(u.id); }
+  res.json({ success: true });
+}));
+
+router.post('/sorters/:id/password', auth, ownerOrAdmin, wrap(async (req, res) => {
+  const { password } = req.body;
+  if (!validPassword(password)) return res.status(400).json({ error: 'Password must be 6–100 characters' });
+  const u = await findManagedSorter(req, res);
+  if (!u) return;
+  if (u.role !== 'sorter') return res.status(400).json({ error: 'Change this password under Riders' });
+  await queries.setPassword(u.id, bcrypt.hashSync(password, 10), 'sorter');
+  res.json({ success: true, id: u.id, email: u.email });
+}));
+
 // ── Owner: riders by owner (admin view) ──────────────────────────────────────
 router.get('/owners/:id/riders', auth, adminOnly, wrap(async (req, res) => {
   res.json(await queries.getRidersByOwner(req.params.id));

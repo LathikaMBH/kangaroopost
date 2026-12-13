@@ -6,6 +6,7 @@ import api from '../../services/api';
 import RouteStatusTiles, { STATUSES, routeStatus } from '../../components/RouteStatusTiles';
 import RouteTable, { ViewToggle } from '../../components/RouteTable';
 import ComplaintCard from '../../components/ComplaintCard';
+import SortingStatus, { useSortingMap } from '../../components/SortingStatus';
 
 export default function RiderDashboard() {
   const { user } = useAuth();
@@ -17,6 +18,7 @@ export default function RiderDashboard() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState(null);
   const [view, setView] = useState('cards');
+  const sortingMap = useSortingMap();   // KAN-68: when each route's bundle will be ready, live
 
   useEffect(() => {
     const load = () => {
@@ -93,6 +95,7 @@ export default function RiderDashboard() {
               <div>
                 <div style={{ color:'var(--pl)', fontSize:11, fontWeight:600, textTransform:'uppercase', letterSpacing:'0.06em' }}>Assigned route</div>
                 <div style={{ fontSize:20, fontWeight:700, marginTop:3 }}>{r.name}</div>
+                <SortingStatus sorting={sortingMap[r.id]?.sorting} hasSorter={!!sortingMap[r.id]?.has_sorter} style={{ marginTop:6 }} />
               </div>
               <span className={`badge badge-${r.status}`}>
                 {STATUSES.find(x => x.key === routeStatus(r))?.label}

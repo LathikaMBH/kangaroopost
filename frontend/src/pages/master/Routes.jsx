@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { CityFilter, areaLabel } from '../../components/AreaPicker';
+import SortingStatus, { useSortingMap } from '../../components/SortingStatus';
 
 const StatusBadge = ({ status }) => (
   <span className={`badge badge-${status}`}>
@@ -19,6 +20,7 @@ export default function MasterRoutes({ base = '/owner' }) {
   const [changing, setChanging] = useState(null); // KAN-52: { id, rider } of the card whose rider is being changed
   const [changeError, setChangeError] = useState('');
   const [saving, setSaving] = useState(false);
+  const sortingMap = useSortingMap();   // KAN-68: each route's sorting this week, live
 
   const load = () => api.getRoutes().then(setRoutes).finally(() => setLoading(false));
   useEffect(() => { load(); api.getRiders().then(setRiders).catch(() => setRiders([])); }, []);
@@ -109,6 +111,7 @@ export default function MasterRoutes({ base = '/owner' }) {
                 <div style={{ color:'var(--mut)', fontSize:12, marginTop:3 }}>
                   {r.rider_name ? <><i className="ti ti-user" style={{ fontSize:11 }} /> {r.rider_name}</> : <span style={{ color:'var(--amb)' }}><i className="ti ti-alert-triangle" style={{ fontSize:11 }} /> Unassigned</span>}
                 </div>
+                <SortingStatus sorting={sortingMap[r.id]?.sorting} hasSorter={!!sortingMap[r.id]?.has_sorter} style={{ fontSize:12, marginTop:4 }} />
               </div>
               {/* stacked, so the route name keeps its width on a phone */}
               <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', gap:8, flexShrink:0 }}>

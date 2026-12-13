@@ -6,6 +6,7 @@ import MapCanvas, { MapFocus, MapFitBounds, CircleMarker, DotMarker, RouteLine }
 import useRoadPath from '../../services/useRoadPath';
 import { MODE_WARNING } from '../../services/roads';
 import useDirections, { directionsUrl } from '../../services/useDirections';
+import SortingStatus, { useSortingUpdates } from '../../components/SortingStatus';
 
 const formatDistance = m => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
 
@@ -15,6 +16,11 @@ export default function RouteDetail({ base = '/owner' }) {
   const navigate = useNavigate();
   const [route, setRoute] = useState(null);
   const [riders, setRiders] = useState([]);
+  const [sorters, setSorters] = useState([]);      // KAN-68: the owner's sorters, and this route's sorting this week
+  const [sorting, setSorting] = useState(null);
+  const [sorterError, setSorterError] = useState('');
+  const [prices, setPrices] = useState(null);       // KAN-69: { delivery_price, sorting_price } being edited
+  const [priceMsg, setPriceMsg] = useState('');
   const [error, setError] = useState('');
   const [assignError, setAssignError] = useState('');
   const [stopError, setStopError] = useState('');
@@ -47,7 +53,19 @@ export default function RouteDetail({ base = '/owner' }) {
     setError('');
     api.getRoute(id).then(setRoute).catch(e => setError(e?.error || 'Could not load this route'));
     api.getRiders().then(setRiders).catch(() => setRiders([]));
+    api.getSorters().then(setSorters).catch(() => setSorters([]));
+    api.getRouteSorting(id).then(s => setSorting(s.sorting)).catch(() => {});
   }, [id]);
+
+  useSortingUpdates(m => { if (String(m.route_id) === String(id)) setSorting(m.sorting); }, [id]);
+
+  const toggleSorter = async (sorterId, on) => {
+    setSorterError('');
+    const ids = new Set(route.sorter_ids || []);
+    on ? ids.add(sorterId) : ids.delete(sorterId);
+    try { setRoute({ ...route, ...(await api.setRouteSorters(id, [...ids])) }); }
+    catch (e) { setSorterError(e?.error || 'Could not change the sorters'); }
+  };
 
   const assign = async (rider_id) => {
     setAssignError('');
@@ -172,6 +190,49 @@ export default function RouteDetail({ base = '/owner' }) {
               You have no riders yet. <span style={{ color:'var(--pl)', cursor:'pointer' }} onClick={() => navigate(`${base}/riders`)}>Add a rider</span> to assign this route.
             </div>
           )}
+        </div>
+
+        {/* KAN-69: what the rider and the sorter are paid for this route each week */}
+        <div className="card" data-testid="route-prices" style={{ marginBottom:16 }}>
+          <div className="label" style={{ marginBottom:8 }}>Prices per week (€, before taxes)</div>
+          {(() => {
+            const p = prices || { delivery_price: route.delivery_price ?? '', sorting_price: route.sorting_price ?? '' };
+            const edit = (k, v) => { setPriceMsg(''); setPrices({ ...p, [k]: v }); };
+            const save = async () => {
+              try { setRoute({ ...route, ...(await api.setRoutePrices(id, p)) }); setPrices(null); setPriceMsg('Saved. Weeks already delivered or sorted keep their price.'); }
+              catch (e) { setPriceMsg(e?.error || 'Could not save the prices'); }
+            };
+            return <>
+              <div style={{ display:'flex', gap:10 }}>
+                <label style={{ flex:1, fontSize:12, color:'var(--mut)' }}>Delivery
+                  <input className="input" aria-label="Delivery price" inputMode="decimal" placeholder="e.g. 45" value={String(p.delivery_price).replace('.', ',')} onChange={e => edit('delivery_price', e.target.value)} />
+                </label>
+                <label style={{ flex:1, fontSize:12, color:'var(--mut)' }}>Sorting
+                  <input className="input" aria-label="Sorting price" inputMode="decimal" placeholder="e.g. 15" value={String(p.sorting_price).replace('.', ',')} onChange={e => edit('sorting_price', e.target.value)} />
+                </label>
+              </div>
+              {prices && <button className="btn btn-primary btn-sm" style={{ width:'100%', marginTop:10 }} onClick={save}>Save prices</button>}
+              {priceMsg && <div style={{ fontSize:12, marginTop:8, color: priceMsg.startsWith('Saved') ? 'var(--grn)' : 'var(--red)' }}>{priceMsg}</div>}
+            </>;
+          })()}
+        </div>
+
+        {/* KAN-68: who sorts this route, and its sorting this week */}
+        <div className="card" data-testid="route-sorters" style={{ marginBottom:16 }}>
+          <div className="label" style={{ marginBottom:8 }}>Sorters</div>
+          {sorters.map(s => (
+            <label key={s.id} style={{ display:'flex', alignItems:'center', gap:10, fontSize:14, padding:'5px 0', cursor:'pointer' }}>
+              <input type="checkbox" checked={(route.sorter_ids || []).includes(s.id)} onChange={e => toggleSorter(s.id, e.target.checked)} />
+              <span>{s.name}{s.kind === 'owner' ? ' (you)' : ''}</span>
+            </label>
+          ))}
+          {sorters.length === 0 && (
+            <div style={{ color:'var(--mut)', fontSize:12 }}>
+              No sorters yet. <span style={{ color:'var(--pl)', cursor:'pointer' }} onClick={() => navigate(`${base}/sorters`)}>Add a sorter</span> to have this route sorted.
+            </div>
+          )}
+          {sorterError && <div style={{ color:'var(--red)', fontSize:13, marginTop:8 }}>{sorterError}</div>}
+          <SortingStatus sorting={sorting} hasSorter={(route.sorter_ids || []).length > 0} style={{ marginTop:10 }} />
         </div>
 
         {/* Locate a single stop on the map */}
