@@ -131,3 +131,71 @@ test('admin sees every owner\'s payouts in Reports and can unlock a paid month',
   await expect.poll(() => unlocks).toEqual([{ month: '2027-01', owner_id: '2', user_id: '5' }]);
   await expect(card.getByRole('button', { name: /Mark as paid/ })).toHaveCount(0);   // admin can't mark paid
 });
+
+// KAN-70: PDF export. The owner downloads the month or one person; a rider downloads their own pay.
+const PDF = { status: 200, contentType: 'application/pdf', body: Buffer.from('%PDF-1.3\n%%EOF\n') };
+
+test('owner downloads the month and one person as PDF', async ({ page }) => {
+  const exports = [];
+  await signIn(page, OWNER);
+  await page.route('**/api/**', async (r) => {
+    const url = new URL(r.request().url()), path = url.pathname;
+    if (path === '/api/payouts/months') return r.fulfill({ json: MONTHS });
+    if (path === '/api/payouts/export') { exports.push(Object.fromEntries(url.searchParams)); return r.fulfill(PDF); }
+    if (path === '/api/payouts') return r.fulfill({ json: { month: { year: 2027, month: 1 }, people: [person()] } });
+    return r.fulfill({ json: [] });
+  });
+  await page.goto('/owner/reports/payouts');
+  let download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PDF' }).click();
+  expect((await download).suggestedFilename()).toBe('payouts-2027-01.pdf');
+  expect(exports).toEqual([{ month: '2027-01', format: 'pdf' }]);
+
+  const card = page.getByTestId('payout-person');
+  await card.getByRole('button', { name: /Aino Rider/ }).click();
+  download = page.waitForEvent('download');
+  await card.getByRole('button', { name: 'PDF for Aino Rider' }).click();
+  expect((await download).suggestedFilename()).toBe('payouts-2027-01-aino-rider.pdf');
+  expect(exports[1]).toEqual({ month: '2027-01', format: 'pdf', user_id: '5' });
+});
+
+test('a rider downloads their own pay as PDF', async ({ page }) => {
+  let asked = null;
+  await signIn(page, { id: 5, name: 'Aino Rider', role: 'rider' });
+  await page.route('**/api/**', async (r) => {
+    const url = new URL(r.request().url()), path = url.pathname;
+    if (path === '/api/payouts/months') return r.fulfill({ json: MONTHS });
+    if (path === '/api/payouts/mine/export') { asked = url.searchParams.get('month'); return r.fulfill(PDF); }
+    if (path === '/api/payouts/mine') return r.fulfill({ json: { month: { year: 2027, month: 1 }, owners: [{ owner_id: 2, owner_name: 'Leena Owner', pay: person() }] } });
+    return r.fulfill({ json: [] });
+  });
+  await page.goto('/rider/pay');
+  await expect(page.getByTestId('payout-person')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download CSV' })).toHaveCount(0);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PDF' }).click();
+  expect((await download).suggestedFilename()).toBe('my-pay-2027-01.pdf');
+  expect(asked).toBe('2027-01');
+});
+
+test('admin downloads one owner\'s person as PDF', async ({ page }) => {
+  const exports = [];
+  await signIn(page, { id: 1, name: 'Admin', role: 'admin' });
+  await page.route('**/api/**', async (r) => {
+    const url = new URL(r.request().url()), path = url.pathname;
+    if (path === '/api/payouts/months') return r.fulfill({ json: MONTHS });
+    if (path === '/api/payouts/export') { exports.push(Object.fromEntries(url.searchParams)); return r.fulfill(PDF); }
+    if (path === '/api/payouts' && !url.searchParams.get('owner_id'))
+      return r.fulfill({ json: { month: { year: 2027, month: 1 }, owners: [{ owner_id: 2, owner_name: 'Leena Owner', people: 1, paid: 0, total: 90, missing_prices: 0 }] } });
+    if (path === '/api/payouts') return r.fulfill({ json: { month: { year: 2027, month: 1 }, people: [person()] } });
+    return r.fulfill({ json: [] });
+  });
+  await page.goto('/admin/reports/payouts');
+  await page.getByTestId('payout-owner').click();
+  const card = page.getByTestId('payout-person');
+  await card.getByRole('button', { name: /Aino Rider/ }).click();
+  const download = page.waitForEvent('download');
+  await card.getByRole('button', { name: 'PDF for Aino Rider' }).click();
+  await download;
+  expect(exports).toEqual([{ month: '2027-01', format: 'pdf', owner_id: '2', user_id: '5' }]);
+});

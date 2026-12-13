@@ -3,8 +3,11 @@
 //   GET    /months                       : the months that have payouts, newest first
 //   GET    /?month=2026-12               : owner: their people that month. Admin: ?owner_id= for one owner, or without
 //                                           it a summary per owner
-//   GET    /export?month=[&owner_id=]    : the same as CSV (owner: theirs; admin: one owner or all)
+//   GET    /export?month=[&owner_id=][&user_id=][&format=pdf]
+//                                         : the same as CSV, or PDF (KAN-70) (owner: theirs; admin: one owner or all;
+//                                           user_id: only that person)
 //   GET    /mine?month=                  : the signed-in person's own pay, per route owner
+//   GET    /mine/export?month=           : the same as PDF
 //   POST   /adjustments { month, user_id, amount, note } , DELETE /adjustments/:id : the owner, while not paid
 //   POST   /paid { month, user_id }      : the owner marks a person's month paid; its lines and total are kept
 //   DELETE /paid?month&owner_id&user_id  : admin unlocks a paid month
@@ -13,6 +16,7 @@ const wrap = require('../middleware/async');
 const { queries } = require('../database');
 const { auth, adminOnly } = require('../middleware/auth');
 const { parseMonth, months, monthKey, eur, parseEuros, people, csv } = require('../lib/payouts');
+const { payoutsPdf } = require('../lib/payoutsPdf');
 
 const ownerOnly = (req, res, next) => req.user.role === 'route_owner' ? next() : res.status(403).json({ error: 'Route owner only' });
 router.use(auth);
@@ -70,22 +74,54 @@ router.get('/export', wrap(async (req, res) => {
   else if (req.user.role === 'admin') owners = req.query.owner_id
     ? (await allOwners(m)).filter(o => String(o.owner_id) === String(req.query.owner_id)) : await allOwners(m);
   else return res.status(403).json({ error: 'Not allowed' });
-  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="payouts-${monthKey(m)}.csv"`);
-  res.send(csv(m, owners));
+  let name = `payouts-${monthKey(m)}`;
+  if (req.query.user_id) {
+    owners = owners.map(o => ({ ...o, people: o.people.filter(p => String(p.user_id) === String(req.query.user_id)) })).filter(o => o.people.length);
+    if (!owners.length) return res.status(404).json({ error: 'Nothing for this person this month' });
+    name += `-${fileName(owners[0].people[0].name)}`;
+  }
+  if (req.query.format !== 'pdf') {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${name}.csv"`);
+    return res.send(csv(m, owners));
+  }
+  const one = owners.length === 1 && owners[0].people.length === 1 && req.query.user_id;
+  const subtitle = one ? `${owners[0].people[0].name} · Route owner: ${owners[0].owner_name}`
+    : owners.length === 1 ? `Route owner: ${owners[0].owner_name}` : 'All route owners';
+  sendPdf(res, `${name}.pdf`, await payoutsPdf(m, owners, { subtitle }));
 }));
 
+// "Aino Rider" -> "aino-rider", for a file name
+const fileName = s => String(s).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'person';
+function sendPdf(res, name, buf) {
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+  res.send(buf);
+}
+
 // the signed-in person's own pay (as a rider or sorter), one entry per route owner they worked for
+async function myPay(userId, m) {
+  const [lines, adjustments, paid] = await Promise.all([
+    queries.getPayoutLines(null, m.year, m.month, userId), queries.getPayoutAdjustments(null, m.year, m.month, userId),
+    queries.getPaidMonths(null, m.year, m.month, userId)]);
+  const owners = new Map();
+  [...lines, ...adjustments, ...paid].forEach(x => owners.has(x.owner_id) || owners.set(x.owner_id, x.owner_name));
+  return [...owners].map(([owner_id, owner_name]) => ({ owner_id, owner_name,
+    pay: people(lines.filter(l => l.owner_id === owner_id), adjustments.filter(a => a.owner_id === owner_id), paid.filter(p => p.owner_id === owner_id))[0] }));
+}
+
 router.get('/mine', wrap(async (req, res) => {
   const m = monthOf(req, res);
   if (!m) return;
-  const [lines, adjustments, paid] = await Promise.all([
-    queries.getPayoutLines(null, m.year, m.month, req.user.id), queries.getPayoutAdjustments(null, m.year, m.month, req.user.id),
-    queries.getPaidMonths(null, m.year, m.month, req.user.id)]);
-  const owners = new Map();
-  [...lines, ...adjustments, ...paid].forEach(x => owners.has(x.owner_id) || owners.set(x.owner_id, x.owner_name));
-  res.json({ month: m, owners: [...owners].map(([owner_id, owner_name]) => ({ owner_id, owner_name,
-    pay: people(lines.filter(l => l.owner_id === owner_id), adjustments.filter(a => a.owner_id === owner_id), paid.filter(p => p.owner_id === owner_id))[0] })) });
+  res.json({ month: m, owners: await myPay(req.user.id, m) });
+}));
+
+router.get('/mine/export', wrap(async (req, res) => {
+  const m = monthOf(req, res);
+  if (!m) return;
+  // one section per route owner they worked for
+  const people = (await myPay(req.user.id, m)).map(o => ({ ...o.pay, name: `Route owner: ${o.owner_name}` }));
+  sendPdf(res, `my-pay-${monthKey(m)}.pdf`, await payoutsPdf(m, [{ people }], { title: 'My pay', subtitle: req.user.name }));
 }));
 
 // a person the owner may pay: one of their riders or sorters, or themselves
