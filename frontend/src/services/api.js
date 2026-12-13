@@ -117,7 +117,9 @@ export default {
   // Monthly payouts of riders and sorters (KAN-69). month: "2026-12"
   getPayoutMonths:    ()       => api.get('/payouts/months'),
   getPayouts:         (month, owner_id) => api.get('/payouts', { params: { month, ...(owner_id && { owner_id }) } }),
-  exportPayouts:      (month, owner_id) => api.get('/payouts/export', { params: { month, ...(owner_id && { owner_id }) }, responseType: 'blob' }),
+  // format: 'csv' or 'pdf' (KAN-70); user_id: only that person
+  exportPayouts:      (month, owner_id, format = 'csv', user_id) => api.get('/payouts/export', { params: { month, format, ...(owner_id && { owner_id }), ...(user_id && { user_id }) }, responseType: 'blob' }),
+  exportMyPay:        (month)  => api.get('/payouts/mine/export', { params: { month }, responseType: 'blob' }),
   getMyPay:           (month)  => api.get('/payouts/mine', { params: { month } }),
   addPayoutAdjustment: (d)     => api.post('/payouts/adjustments', d),   // { month, user_id, amount, note }
   deletePayoutAdjustment: (id) => api.delete(`/payouts/adjustments/${id}`),

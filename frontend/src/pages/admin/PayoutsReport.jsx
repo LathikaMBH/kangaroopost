@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { ReportsNav } from './Reports';
-import { MonthSelect, PersonPay, downloadCsv, euro, monthName } from '../../components/Payouts';
+import { ExportButtons, MonthSelect, PersonPay, downloadCsv, downloadPdf, euro, monthName } from '../../components/Payouts';
 
 // KAN-69: admin Payouts report. Every route owner's riders and sorters for a month: totals per owner, then each owner's
 // people with their lines. Admin only looks (and can unlock a month marked paid); owners make the changes.
@@ -36,7 +36,7 @@ export default function PayoutsReport() {
           <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:12 }}>
             <div><div style={{ color:'var(--mut)', fontSize:12 }}>All route owners · {monthName(data.month)} · before taxes</div>
               <div data-testid="payouts-all-total" style={{ fontWeight:700, fontSize:20 }}>{euro(total)}</div></div>
-            <button className="btn btn-ghost btn-sm" onClick={() => downloadCsv(month).catch(() => setError('Could not export'))}><i className="ti ti-download" /> CSV</button>
+            <ExportButtons onCsv={() => downloadCsv(month).catch(() => setError('Could not export'))} onPdf={() => downloadPdf(month).catch(() => setError('Could not export'))} />
           </div>
           {data.owners.length === 0 && <div style={{ color:'var(--mut)', fontSize:13 }}>No payouts this month.</div>}
           {data.owners.map(o => (
@@ -53,9 +53,9 @@ export default function PayoutsReport() {
         </>}
         {owner && <>
           <div style={{ display:'flex', justifyContent:'flex-end', marginBottom:10 }}>
-            <button className="btn btn-ghost btn-sm" onClick={() => downloadCsv(month, owner.owner_id).catch(() => setError('Could not export'))}><i className="ti ti-download" /> CSV</button>
+            <ExportButtons onCsv={() => downloadCsv(month, owner.owner_id).catch(() => setError('Could not export'))} onPdf={() => downloadPdf(month, owner.owner_id).catch(() => setError('Could not export'))} />
           </div>
-          {owner.people.map(p => <PersonPay key={p.user_id} person={p} onUnlock={unlock} />)}
+          {owner.people.map(p => <PersonPay key={p.user_id} person={p} onUnlock={unlock} onPdf={p => downloadPdf(month, owner.owner_id, p).catch(() => setError('Could not export'))} />)}
         </>}
       </div>
     </div>

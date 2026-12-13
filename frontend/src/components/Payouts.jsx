@@ -20,11 +20,27 @@ export function MonthSelect({ value, onChange }) {
   );
 }
 
-export async function downloadCsv(month, owner_id) {
-  const blob = await api.exportPayouts(month, owner_id);
+function save(blob, name) {
   const url = URL.createObjectURL(blob);
-  const a = Object.assign(document.createElement('a'), { href: url, download: `payouts-${month}.csv` });
-  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+export const downloadCsv = async (month, owner_id) => save(await api.exportPayouts(month, owner_id), `payouts-${month}.csv`);
+// "Aino Rider" -> "aino-rider", for a file name
+const slug = s => String(s).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'person';
+// KAN-70: the month as PDF; person: only that one person (a payslip-style page)
+export const downloadPdf = async (month, owner_id, person) =>
+  save(await api.exportPayouts(month, owner_id, 'pdf', person?.user_id), `payouts-${month}${person ? `-${slug(person.name)}` : ''}.pdf`);
+export const downloadMyPdf = async month => save(await api.exportMyPay(month), `my-pay-${month}.pdf`);
+
+// the CSV and PDF buttons
+export function ExportButtons({ onCsv, onPdf }) {
+  return (
+    <div style={{ display:'flex', gap:6 }}>
+      {onCsv && <button className="btn btn-ghost btn-sm" aria-label="Download CSV" onClick={onCsv}><i className="ti ti-download" /> CSV</button>}
+      <button className="btn btn-ghost btn-sm" aria-label="Download PDF" onClick={onPdf}><i className="ti ti-file-type-pdf" /> PDF</button>
+    </div>
+  );
 }
 
 function AdjustmentForm({ onAdd }) {
@@ -44,8 +60,8 @@ function AdjustmentForm({ onAdd }) {
   );
 }
 
-// One person's month. editable: the owner (adjustments, mark paid); unlock: admin (back to unpaid).
-export function PersonPay({ person, editable, onAdjust, onRemoveAdjustment, onPaid, onUnlock, open: startOpen = false }) {
+// One person's month. editable: the owner (adjustments, mark paid); unlock: admin (back to unpaid); onPdf: this person's PDF.
+export function PersonPay({ person, editable, onAdjust, onRemoveAdjustment, onPaid, onUnlock, onPdf, open: startOpen = false }) {
   const [open, setOpen] = useState(startOpen);
   const p = person;
   return (
@@ -87,6 +103,7 @@ export function PersonPay({ person, editable, onAdjust, onRemoveAdjustment, onPa
           <AdjustmentForm onAdd={(amount, note) => onAdjust(p, amount, note)} />
           <button className="btn btn-primary btn-sm" style={{ width:'100%', marginTop:10 }} onClick={() => onPaid(p)}><i className="ti ti-circle-check" /> Mark as paid</button>
         </>}
+        {onPdf && <button className="btn btn-ghost btn-sm" style={{ width:'100%', marginTop:10 }} onClick={() => onPdf(p)}><i className="ti ti-file-type-pdf" /> PDF for {p.name}</button>}
         {p.paid && onUnlock && <button className="btn btn-ghost btn-sm" style={{ width:'100%', marginTop:10 }} onClick={() => onUnlock(p)}><i className="ti ti-lock-open" /> Unlock (mark unpaid)</button>}
       </div>}
     </div>
@@ -108,11 +125,11 @@ export function OwnerPayouts() {
       {error && <div style={{ color:'var(--red)', fontSize:13, marginBottom:10 }}>{error}</div>}
       {data && <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:12 }}>
         <div><div style={MUTED}>Total {monthName(data.month)}</div><div data-testid="payouts-month-total" style={{ fontWeight:700, fontSize:20 }}>{euro(total)}</div></div>
-        <button className="btn btn-ghost btn-sm" onClick={() => downloadCsv(month).catch(() => setError('Could not export'))}><i className="ti ti-download" /> CSV</button>
+        <ExportButtons onCsv={() => downloadCsv(month).catch(() => setError('Could not export'))} onPdf={() => downloadPdf(month).catch(() => setError('Could not export'))} />
       </div>}
       {!data && !error && month && <div className="spinner" />}
       {data?.people.length === 0 && <div style={MUTED}>No routes delivered or sorted this month.</div>}
-      {data?.people.map(p => <PersonPay key={p.user_id} person={p} editable
+      {data?.people.map(p => <PersonPay key={p.user_id} person={p} editable onPdf={p => downloadPdf(month, null, p).catch(() => setError('Could not export'))}
         onAdjust={(p, amount, note) => act(() => api.addPayoutAdjustment({ month, user_id: p.user_id, amount, note }))}
         onRemoveAdjustment={a => confirm(`Remove "${a.note}"?`) && act(() => api.deletePayoutAdjustment(a.id))}
         onPaid={p => confirm(`Mark ${p.name}'s ${monthName(data.month)} as paid (${euro(p.total)})? It can't be changed afterwards.`) && act(() => api.markPaid(month, p.user_id))} />)}
@@ -124,13 +141,18 @@ export function OwnerPayouts() {
 export function MyPay() {
   const [month, setMonth] = useState('');
   const [data, setData] = useState(null);
+  const [error, setError] = useState('');
   useEffect(() => { if (month) api.getMyPay(month).then(setData).catch(() => setData({ owners: [] })); }, [month]);
   return (
     <div className="screen">
       <div className="page-header"><h3>My pay</h3></div>
       <div style={{ padding:'0 22px 20px' }}>
         <MonthSelect value={month} onChange={m => { setData(null); setMonth(m); }} />
-        <div style={{ ...MUTED, marginBottom:12 }}>The routes you delivered and sorted this month. Amounts are before taxes.</div>
+        <div style={{ display:'flex', alignItems:'flex-start', gap:10, marginBottom:12 }}>
+          <div style={{ ...MUTED, flex:1 }}>The routes you delivered and sorted this month. Amounts are before taxes.</div>
+          {data?.owners.length > 0 && <ExportButtons onPdf={() => { setError(''); downloadMyPdf(month).catch(() => setError('Could not export')); }} />}
+        </div>
+        {error && <div style={{ color:'var(--red)', fontSize:13, marginBottom:10 }}>{error}</div>}
         {!data && month && <div className="spinner" />}
         {data?.owners.length === 0 && <div style={MUTED}>Nothing this month yet.</div>}
         {data?.owners.map(o => <div key={o.owner_id}>
