@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
 import InsertsCard from '../../components/InsertsCard';
+import CompletedAt from '../../components/CompletedAt';
 import SortingStatus, { hhmm, useSortingUpdates } from '../../components/SortingStatus';
 
 // KAN-68: the sorter's routes this delivery week. For each: its insert list (product · pcs), Start sorting with an
@@ -50,7 +51,8 @@ function RouteCard({ route, onChanged }) {
   return (
     <div className="card" data-testid="sort-route" style={{ marginBottom:14 }}>
       <div style={{ fontSize:17, fontWeight:700, marginBottom:6 }}>{route.name}</div>
-      <SortingStatus sorting={s} style={{ marginBottom:10 }} />
+      <SortingStatus sorting={s} style={{ marginBottom: route.completed_at ? 4 : 10 }} />
+      <CompletedAt route={route} always label="Last completed: " style={{ display:'block', marginBottom:10 }} />
       {route.inserts ? <InsertsCard list={route.inserts} /> : <div style={{ fontSize:12, color:'var(--mut)', marginBottom:8 }}>No insert list published for this week yet.</div>}
       {!s && !picking && <div style={{ display:'flex', gap:8 }}>
         <button className="btn btn-primary btn-sm" style={{ flex:2 }} onClick={() => setPicking(true)}><i className="ti ti-player-play" /> Start sorting</button>
