@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { CityFilter, areaLabel } from '../../components/AreaPicker';
 import SortingStatus, { useSortingMap } from '../../components/SortingStatus';
+import { WithCompletedAt } from '../../components/CompletedAt';
 
 const StatusBadge = ({ status }) => {
   const m = {
@@ -53,7 +54,7 @@ export default function AdminRoutes() {
                 </div>
                 <SortingStatus sorting={sortingMap[r.id]?.sorting} hasSorter={!!sortingMap[r.id]?.has_sorter} style={{ fontSize:12, marginTop:4 }} />
               </div>
-              <StatusBadge status={r.status} />
+              <WithCompletedAt route={r}><StatusBadge status={r.status} /></WithCompletedAt>
             </div>
             <div style={{ display:'flex', gap:16 }}>
               <span style={{ color:'var(--sub)', fontSize:13 }}><i className="ti ti-mailbox" style={{ fontSize:12 }} /> {r.stop_count} stops</span>
