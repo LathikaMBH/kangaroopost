@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import api from '../../services/api';
+import { WithCompletedAt } from '../../components/CompletedAt';
 
 const StatusBadge = ({ status }) => (
   <span className={`badge badge-${status}`}>
@@ -89,7 +90,7 @@ export default function MasterDashboard() {
                 {r.delivered_count > 0 && <span style={{ color:'var(--grn)' }}> · {r.delivered_count} done</span>}
               </div>
             </div>
-            <StatusBadge status={r.status} />
+            <WithCompletedAt route={r}><StatusBadge status={r.status} /></WithCompletedAt>
           </div>
         </div>
       ))}

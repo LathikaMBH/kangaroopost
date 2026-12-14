@@ -7,6 +7,7 @@ import RouteStatusTiles, { STATUSES, routeStatus } from '../../components/RouteS
 import RouteTable, { ViewToggle } from '../../components/RouteTable';
 import ComplaintCard from '../../components/ComplaintCard';
 import SortingStatus, { useSortingMap } from '../../components/SortingStatus';
+import { WithCompletedAt } from '../../components/CompletedAt';
 
 export default function RiderDashboard() {
   const { user } = useAuth();
@@ -97,9 +98,11 @@ export default function RiderDashboard() {
                 <div style={{ fontSize:20, fontWeight:700, marginTop:3 }}>{r.name}</div>
                 <SortingStatus sorting={sortingMap[r.id]?.sorting} hasSorter={!!sortingMap[r.id]?.has_sorter} style={{ marginTop:6 }} />
               </div>
-              <span className={`badge badge-${r.status}`}>
-                {STATUSES.find(x => x.key === routeStatus(r))?.label}
-              </span>
+              <WithCompletedAt route={r}>
+                <span className={`badge badge-${r.status}`}>
+                  {STATUSES.find(x => x.key === routeStatus(r))?.label}
+                </span>
+              </WithCompletedAt>
             </div>
 
             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10, marginBottom:16 }}>

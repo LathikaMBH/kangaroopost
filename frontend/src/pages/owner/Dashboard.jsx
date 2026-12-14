@@ -5,6 +5,7 @@ import { useSocket } from '../../context/SocketContext';
 import api from '../../services/api';
 import RouteStatusTiles, { routeStatus } from '../../components/RouteStatusTiles';
 import RouteTable, { ViewToggle } from '../../components/RouteTable';
+import { WithCompletedAt } from '../../components/CompletedAt';
 
 const StatusBadge = ({ status }) => {
   const m = {
@@ -102,7 +103,7 @@ export default function OwnerDashboard() {
                   {' · '}{r.stop_count} stops
                 </div>
               </div>
-              <StatusBadge status={r.status} />
+              <WithCompletedAt route={r}><StatusBadge status={r.status} /></WithCompletedAt>
             </div>
             {r.status !== 'not_started' && (
               <div>

@@ -1,4 +1,5 @@
 import { STATUSES, routeStatus } from './RouteStatusTiles';
+import CompletedAt from './CompletedAt';
 
 const COLUMNS = {
   admin:       [['Route', 'name'], ['No.', 'number'], ['Owner', 'owner'], ['Rider', 'rider'], ['Status', 'status']],
@@ -11,7 +12,12 @@ const SIZES = { name:'1.6fr', number:'0.6fr', owner:'1.1fr', rider:'1.1fr', stat
 const Cell = ({ col, r }) => {
   if (col === 'status') {
     const st = STATUSES.find(s => s.key === routeStatus(r));
-    return <span style={{ fontSize:10, fontWeight:600, color:st.color, background:`${st.color}18`, border:`1px solid ${st.color}44`, padding:'2px 8px', borderRadius:20, whiteSpace:'nowrap' }}>{st.label}</span>;
+    return (
+      <span style={{ display:'flex', flexDirection:'column', alignItems:'flex-start', gap:3 }}>
+        <span style={{ fontSize:10, fontWeight:600, color:st.color, background:`${st.color}18`, border:`1px solid ${st.color}44`, padding:'2px 8px', borderRadius:20, whiteSpace:'nowrap' }}>{st.label}</span>
+        <CompletedAt route={r} style={{ fontSize:10 }} />
+      </span>
+    );
   }
   const v = col === 'name' ? r.name : col === 'number' ? `#${r.id}` : col === 'owner' ? r.owner_name : r.rider_name;
   return <span style={{ overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', color: v ? 'var(--tx)' : 'var(--mut)', fontWeight: col === 'name' ? 600 : 400 }}>{v || '—'}</span>;

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { CityFilter, areaLabel } from '../../components/AreaPicker';
 import SortingStatus, { useSortingMap } from '../../components/SortingStatus';
+import CompletedAt from '../../components/CompletedAt';
 
 const StatusBadge = ({ status }) => (
   <span className={`badge badge-${status}`}>
@@ -116,6 +117,7 @@ export default function MasterRoutes({ base = '/owner' }) {
               {/* stacked, so the route name keeps its width on a phone */}
               <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', gap:8, flexShrink:0 }}>
                 <StatusBadge status={r.status} />
+                <CompletedAt route={r} style={{ marginTop:-4 }} />
                 <button className="btn btn-ghost btn-sm" style={{ padding:'4px 10px', fontSize:11, borderRadius:20 }}
                   aria-label={`Change rider of ${r.name}`} onClick={e => startChange(r, e)}>
                   <i className="ti ti-user-edit" style={{ fontSize:13 }} /> Change rider
