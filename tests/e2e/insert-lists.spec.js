@@ -12,7 +12,7 @@ const draft = (o) => ({ id: 1, route_id: 4, route_name: 'Isoarontie [28-26606]',
   distribution_date: '2026-12-09', recipient_name: 'Herath', recipient_address: 'Kasvitarhanpolku 5, 26100 Rauma', employee_no: '614039',
   area_class: '2', total_products: 2, status: 'draft', has_photo: true, photo_deleted_at: null, items: ITEMS, item_count: 2, ...o });
 
-async function openOwner(page, { read = draft(), conflict = false } = {}) {
+async function openOwner(page, { read = draft(), conflict = false, notCompleted = false } = {}) {
   const calls = { read: [], put: [], publish: [] };
   let list = null;
   await page.addInitScript((u) => { localStorage.setItem('kp_token', 'test-token'); localStorage.setItem('kp_user', JSON.stringify(u)); }, OWNER);
@@ -34,6 +34,7 @@ async function openOwner(page, { read = draft(), conflict = false } = {}) {
     if (path === '/api/inserts/1/publish') {
       calls.publish.push(body);
       if (conflict && !body.replace) return r.fulfill({ status: 409, json: { error: 'Isoarontie [28-26606] already has a list for week 50. Replace it?', exists: true } });
+      if (notCompleted && !body.anyway) return r.fulfill({ status: 409, json: { not_completed: 'ongoing', error: "Isoarontie [28-26606] isn't completed yet. Its rider (or you, with End route) should complete it first. Publish anyway?" } });
       list = { ...list, status: 'published' }; return r.fulfill({ json: list });
     }
     return r.fulfill({ json: [] });
@@ -60,7 +61,7 @@ test('owner uploads a paper, checks the matched list and publishes it', async ({
   await page.getByRole('button', { name: 'Publish' }).click();
   await expect(page).toHaveURL(/\/owner\/inserts$/);
   expect(calls.put[0].route_id).toBe(4);
-  expect(calls.publish).toEqual([{ replace: false }]);
+  expect(calls.publish).toEqual([{ replace: false, anyway: false }]);
   await expect(page.getByTestId('insert-route').first()).toContainText('Published · 2');
 });
 
@@ -93,7 +94,28 @@ test('publishing over an existing list asks before replacing it', async ({ page 
   await page.getByRole('button', { name: 'Publish' }).click();
   await expect(page).toHaveURL(/\/owner\/inserts$/);
   expect(asked).toContain('already has a list for week 50');
-  expect(calls.publish).toEqual([{ replace: false }, { replace: true }]);
+  expect(calls.publish).toEqual([{ replace: false, anyway: false }, { replace: true, anyway: false }]);
+});
+
+// KAN-72: publishing starts the route's week; a route not completed yet is warned about first
+test('publishing for a route that is not completed yet warns, and Publish anyway publishes', async ({ page }) => {
+  const calls = await openOwner(page, { notCompleted: true });
+  await upload(page);
+  let asked = '';
+  page.once('dialog', d => { asked = d.message(); d.accept(); });
+  await page.getByRole('button', { name: 'Publish' }).click();
+  await expect(page).toHaveURL(/\/owner\/inserts$/);
+  expect(asked).toContain("isn't completed yet");
+  expect(calls.publish).toEqual([{ replace: false, anyway: false }, { replace: false, anyway: true }]);
+});
+
+test('cancelling the not-completed warning does not publish', async ({ page }) => {
+  const calls = await openOwner(page, { notCompleted: true });
+  await upload(page);
+  page.once('dialog', d => d.dismiss());
+  await page.getByRole('button', { name: 'Publish' }).click();
+  await expect.poll(() => calls.publish.length).toBe(1);
+  await expect(page).toHaveURL(/\/owner\/inserts\/1$/);
 });
 
 async function openRider(page, inserts) {

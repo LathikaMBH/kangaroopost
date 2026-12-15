@@ -116,8 +116,17 @@ router.post('/:id/publish', ownerOnly, wrap(async (req, res) => {
   if (list.status !== 'draft') return res.status(409).json({ error: 'Already published' });
   if (!list.route_id) return res.status(400).json({ error: 'Pick the route first' });
   if (!list.items.length) return res.status(400).json({ error: 'Add at least one item' });
-  const r = await queries.publishInsertList(list.id, req.body?.replace === true);
+  const r = await queries.publishInsertList(list.id, req.body?.replace === true, req.body?.anyway === true);
   if (r.conflict) return res.status(409).json({ error: `${list.route_name} already has a list for week ${list.iso_week}. Replace it?`, exists: true });
+  if (r.not_completed) return res.status(409).json({ not_completed: r.not_completed,
+    error: `${list.route_name} isn't completed yet. Its rider (or you, with End route) should complete it first. Publish anyway?` });
+  // KAN-72: the route starts its week (Not started); its rider and owner reload their routes
+  if (r.reset) {
+    const route = await queries.getRouteById(list.route_id);
+    let to = req.io.to(`route_${route.id}`).to(`user_${route.owner_id}`);
+    if (route.rider_id) to = to.to(`user_${route.rider_id}`);
+    to.emit('route:reset', { routeId: route.id });
+  }
   res.json(await queries.getInsertList(list.id));
 }));
 

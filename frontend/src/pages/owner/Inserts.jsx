@@ -163,12 +163,16 @@ export function InsertList() {
   const run = async fn => { setError(''); setSaving(true); try { await fn(); } catch (e) { setError(e?.error || 'Could not save'); } finally { setSaving(false); } };
   const publish = () => run(async () => {
     await save();
-    try { await api.publishInsertList(list.id); }
-    catch (e) {
-      if (!e?.exists) throw e;
-      if (!confirm(e.error)) return;
-      await api.publishInsertList(list.id, true);
-    }
+    // KAN-72: a list already published for the week asks to replace it; a route not completed yet asks to publish anyway
+    const send = async (opts) => {
+      try { await api.publishInsertList(list.id, opts); return true; }
+      catch (e) {
+        if (e?.exists && !opts.replace) return confirm(e.error) && send({ ...opts, replace: true });
+        if (e?.not_completed && !opts.anyway) return confirm(e.error) && send({ ...opts, anyway: true });
+        throw e;
+      }
+    };
+    if (!await send({})) return;
     navigate('/owner/inserts');
   });
   const remove = () => { if (confirm(draft ? 'Delete this draft?' : 'Delete this published list? Your riders will no longer see it.')) run(async () => { await api.deleteInsertList(list.id); navigate('/owner/inserts'); }); };

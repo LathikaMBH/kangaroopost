@@ -132,7 +132,7 @@ html, body, #root {
   }
   /* forms would stretch across the whole monitor, so keep them at a readable width */
   .app-shell--admin .admin-narrow { max-width: 640px; }
-  .app-shell--admin .status-tiles { grid-template-columns: repeat(4, 1fr); }
+  .app-shell--admin .status-tiles { grid-template-columns: repeat(5, 1fr); }
 }
 
 /* ── Top Status Bar Spacer ───────────────────────────────────────────────────── */
@@ -192,6 +192,7 @@ p  { color: var(--sub); font-size: 14px; line-height: 1.5; }
 .badge-ongoing    { background: var(--amber-tint); color: var(--amb); border: 1px solid rgba(181,114,10,0.3); }
 .badge-paused     { background: var(--amber-tint); color: var(--apt); border: 1px solid rgba(181,114,10,0.3); }
 .badge-not_started{ background: var(--el); color: var(--mut); border: 1px solid var(--border); }
+.badge-no_inserts { background: var(--red-tint); color: var(--red); border: 1px solid rgba(194,52,56,0.3); }
 .badge-mailbox    { background: var(--grn-tint); color: var(--grn); border: 1px solid rgba(28,154,84,0.4); }
 .badge-apartment  { background: var(--amber-tint); color: var(--apt); border: 1px solid rgba(181,114,10,0.4); }
 

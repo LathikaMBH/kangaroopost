@@ -4,10 +4,11 @@ import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import api from '../../services/api';
 import { WithCompletedAt } from '../../components/CompletedAt';
+import { routeStatus } from '../../components/RouteStatusTiles';
 
 const StatusBadge = ({ status }) => (
   <span className={`badge badge-${status}`}>
-    {status === 'not_started' ? 'Not started' : status === 'ongoing' ? 'Ongoing' : 'Completed'}
+    {status === 'not_started' ? 'Not started' : status === 'ongoing' ? 'Ongoing' : status === 'no_inserts' ? 'Insert not available' : 'Completed'}
   </span>
 );
 
@@ -90,7 +91,7 @@ export default function MasterDashboard() {
                 {r.delivered_count > 0 && <span style={{ color:'var(--grn)' }}> · {r.delivered_count} done</span>}
               </div>
             </div>
-            <WithCompletedAt route={r}><StatusBadge status={r.status} /></WithCompletedAt>
+            <WithCompletedAt route={r}><StatusBadge status={routeStatus(r)} /></WithCompletedAt>
           </div>
         </div>
       ))}
