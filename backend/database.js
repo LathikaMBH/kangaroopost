@@ -277,6 +277,11 @@ ALTER TABLE stops ADD COLUMN IF NOT EXISTS side_manual  BOOLEAN NOT NULL DEFAULT
 -- code are copied, like on runs. The photo is kept until the week's window has closed (cleanUp), the list 1 year.
 CREATE OR REPLACE FUNCTION kd_week_window_end(y INTEGER, w INTEGER) RETURNS TIMESTAMPTZ LANGUAGE sql STABLE AS
   $$ SELECT kd_window_end((to_date(y || '-' || w, 'IYYY-IW') + interval '12 hours') AT TIME ZONE 'Europe/Helsinki') $$;
+-- KAN-72: the window start of an ISO week, and of the latest window that has opened (this week's from Tue 18:00, else last week's)
+CREATE OR REPLACE FUNCTION kd_week_window_start(y INTEGER, w INTEGER) RETURNS TIMESTAMPTZ LANGUAGE sql STABLE AS
+  $$ SELECT kd_window_start((to_date(y || '-' || w, 'IYYY-IW') + interval '12 hours') AT TIME ZONE 'Europe/Helsinki') $$;
+CREATE OR REPLACE FUNCTION kd_last_window_start() RETURNS TIMESTAMPTZ LANGUAGE sql STABLE AS
+  $$ SELECT CASE WHEN now() >= kd_window_start(now()) THEN kd_window_start(now()) ELSE kd_window_start(now() - interval '7 days') END $$;
 CREATE TABLE IF NOT EXISTS insert_lists (
   id                SERIAL PRIMARY KEY,
   route_id          INTEGER REFERENCES routes(id) ON DELETE SET NULL,   -- null: not matched to a route yet (draft)
@@ -432,7 +437,13 @@ const ROUTE_SELECT = `
          (SELECT COUNT(*)::int FROM stops s WHERE s.route_id = r.id)                 AS stop_count,
          (SELECT COUNT(*)::int FROM stops s WHERE s.route_id = r.id AND s.delivered) AS delivered_count,
          (SELECT x.order_mode FROM runs x WHERE x.route_id = r.id AND x.finished_at IS NULL) AS order_mode,
-         (SELECT COALESCE(array_agg(rs.user_id ORDER BY rs.user_id), '{}') FROM route_sorters rs WHERE rs.route_id = r.id) AS sorter_ids
+         (SELECT COALESCE(array_agg(rs.user_id ORDER BY rs.user_id), '{}') FROM route_sorters rs WHERE rs.route_id = r.id) AS sorter_ids,
+         -- KAN-72: completed before the latest delivery window opened and no insert list published for that week:
+         -- shown as "Insert not available" (the stored status stays completed)
+         (r.status = 'completed' AND (r.completed_at IS NULL OR r.completed_at < kd_last_window_start()) AND NOT EXISTS (
+           SELECT 1 FROM insert_lists il WHERE il.route_id = r.id AND il.status = 'published'
+             AND il.iso_year = EXTRACT(isoyear FROM kd_last_window_start() AT TIME ZONE 'Europe/Helsinki')::int
+             AND il.iso_week = EXTRACT(week    FROM kd_last_window_start() AT TIME ZONE 'Europe/Helsinki')::int)) AS no_inserts
   FROM routes r
   LEFT JOIN users rd ON rd.id = r.rider_id
   LEFT JOIN users ow ON ow.id = r.owner_id
@@ -1042,15 +1053,24 @@ const queries = {
 
   // Publish a draft for its route and week. Another list already published there: { conflict } unless replace, which
   // deletes that one. Returns { ok: true } or { conflict: true }.
-  publishInsertList: (id, replace) => tx(async (c) => {
+  // KAN-72: publishing starts the route's week. A route completed before the list's delivery window becomes Not started
+  // (stops undelivered); one in progress or paused is never touched. Not completed (and not replacing this week's list):
+  // { not_completed: status } unless anyway.
+  publishInsertList: (id, replace, anyway = false) => tx(async (c) => {
     const { rows: [l] } = await c.query('SELECT route_id, iso_year, iso_week FROM insert_lists WHERE id = $1 FOR UPDATE', [Number(id)]);
+    const { rows: [route] } = await c.query('SELECT status FROM routes WHERE id = $1 FOR UPDATE', [l.route_id]);
     const { rows: other } = await c.query(
       `SELECT id FROM insert_lists WHERE route_id = $1 AND iso_year = $2 AND iso_week = $3 AND status = 'published' AND id <> $4 FOR UPDATE`,
       [l.route_id, l.iso_year, l.iso_week, Number(id)]);
     if (other.length && !replace) return { conflict: true };
+    if (!other.length && !anyway && route && route.status !== 'completed') return { not_completed: route.status };
     if (other.length) await c.query('DELETE FROM insert_lists WHERE id = ANY($1::int[])', [other.map(o => o.id)]);
     await c.query("UPDATE insert_lists SET status = 'published', published_at = now(), updated_at = now() WHERE id = $1", [Number(id)]);
-    return { ok: true };
+    const { rowCount: reset } = await c.query(`
+      UPDATE routes SET status = 'not_started' WHERE id = $1 AND status = 'completed'
+        AND (completed_at IS NULL OR completed_at < kd_week_window_start($2, $3))`, [l.route_id, l.iso_year, l.iso_week]);
+    if (reset) await c.query('UPDATE stops SET delivered = false, delivered_at = NULL, delivered_method = NULL WHERE route_id = $1', [l.route_id]);
+    return { ok: true, reset: reset > 0 };
   }),
 
   deleteInsertList: (id) => q('DELETE FROM insert_lists WHERE id = $1', [Number(id)]),

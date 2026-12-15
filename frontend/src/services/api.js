@@ -103,7 +103,7 @@ export default {
   getInsertList:      (id)     => api.get(`/inserts/${id}`),
   getInsertPhoto:     (id)     => api.get(`/inserts/${id}/photo`, { responseType: 'blob' }),
   updateInsertList:   (id, d)  => api.put(`/inserts/${id}`, d),
-  publishInsertList:  (id, replace = false) => api.post(`/inserts/${id}/publish`, { replace }),
+  publishInsertList:  (id, { replace = false, anyway = false } = {}) => api.post(`/inserts/${id}/publish`, { replace, anyway }),
   deleteInsertList:   (id)     => api.delete(`/inserts/${id}`),
   getRouteInserts:    (routeId) => api.get(`/inserts/route/${routeId}/current`),
   getInsertUsage:     ()       => api.get('/inserts/usage'),

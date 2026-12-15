@@ -13,6 +13,7 @@ const StatusBadge = ({ status }) => {
     ongoing:     ['Ongoing', 'var(--amb)', 'var(--amber-tint)', 'rgba(181,114,10,0.3)'],
     paused:      ['Paused', 'var(--apt)', 'var(--amber-tint)', 'rgba(181,114,10,0.3)'],
     completed:   ['Completed', 'var(--grn)', 'var(--grn-tint)', 'rgba(28,154,84,0.3)'],
+    no_inserts:  ['Insert not available', 'var(--red)', 'var(--red-tint)', 'rgba(194,52,56,0.3)'],
   };
   const [l, c, bg, bd] = m[status] || m.not_started;
   return <span style={{ fontSize:11, fontWeight:600, color:c, background:bg, padding:'3px 10px', borderRadius:20, border:`1px solid ${bd}` }}>{l}</span>;
@@ -41,7 +42,8 @@ export default function OwnerDashboard() {
     socket.on('route:resumed',   load);
     socket.on('route:completed', load);
     socket.on('stop:delivered',  load);
-    return () => { ['route:started','route:paused','route:resumed','route:completed','stop:delivered'].forEach(e => socket.off(e)); };
+    socket.on('route:reset',     load);   // KAN-72: an insert list was published
+    return () => { ['route:started','route:paused','route:resumed','route:completed','stop:delivered','route:reset'].forEach(e => socket.off(e)); };
   }, [socket]);
 
   const visibleRoutes = statusFilter ? routes.filter(r => routeStatus(r) === statusFilter) : routes;
@@ -103,7 +105,7 @@ export default function OwnerDashboard() {
                   {' · '}{r.stop_count} stops
                 </div>
               </div>
-              <WithCompletedAt route={r}><StatusBadge status={r.status} /></WithCompletedAt>
+              <WithCompletedAt route={r}><StatusBadge status={routeStatus(r)} /></WithCompletedAt>
             </div>
             {r.status !== 'not_started' && (
               <div>

@@ -4,6 +4,7 @@ import api from '../../services/api';
 import { CityFilter, areaLabel } from '../../components/AreaPicker';
 import SortingStatus, { useSortingMap } from '../../components/SortingStatus';
 import { WithCompletedAt } from '../../components/CompletedAt';
+import { routeStatus } from '../../components/RouteStatusTiles';
 
 const StatusBadge = ({ status }) => {
   const m = {
@@ -11,6 +12,7 @@ const StatusBadge = ({ status }) => {
     ongoing:     ['Ongoing', 'var(--amb)', 'var(--amber-tint)', 'rgba(181,114,10,0.3)'],
     paused:      ['Paused', 'var(--apt)', 'var(--amber-tint)', 'rgba(181,114,10,0.3)'],
     completed:   ['Completed', 'var(--grn)', 'var(--grn-tint)', 'rgba(28,154,84,0.3)'],
+    no_inserts:  ['Insert not available', 'var(--red)', 'var(--red-tint)', 'rgba(194,52,56,0.3)'],
   };
   const [l, c, bg, bd] = m[status] || m.not_started;
   return <span style={{ fontSize:11, fontWeight:600, color:c, background:bg, padding:'3px 10px', borderRadius:20, border:`1px solid ${bd}` }}>{l}</span>;
@@ -54,7 +56,7 @@ export default function AdminRoutes() {
                 </div>
                 <SortingStatus sorting={sortingMap[r.id]?.sorting} hasSorter={!!sortingMap[r.id]?.has_sorter} style={{ fontSize:12, marginTop:4 }} />
               </div>
-              <WithCompletedAt route={r}><StatusBadge status={r.status} /></WithCompletedAt>
+              <WithCompletedAt route={r}><StatusBadge status={routeStatus(r)} /></WithCompletedAt>
             </div>
             <div style={{ display:'flex', gap:16 }}>
               <span style={{ color:'var(--sub)', fontSize:13 }}><i className="ti ti-mailbox" style={{ fontSize:12 }} /> {r.stop_count} stops</span>

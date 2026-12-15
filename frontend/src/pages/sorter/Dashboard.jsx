@@ -50,7 +50,10 @@ function RouteCard({ route, onChanged }) {
 
   return (
     <div className="card" data-testid="sort-route" style={{ marginBottom:14 }}>
-      <div style={{ fontSize:17, fontWeight:700, marginBottom:6 }}>{route.name}</div>
+      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', gap:8, marginBottom:6 }}>
+        <div style={{ fontSize:17, fontWeight:700 }}>{route.name}</div>
+        {route.no_inserts && <span className="badge badge-no_inserts">Insert not available</span>}
+      </div>
       <SortingStatus sorting={s} style={{ marginBottom: route.completed_at ? 4 : 10 }} />
       <CompletedAt route={route} always label="Last completed: " style={{ display:'block', marginBottom:10 }} />
       {route.inserts ? <InsertsCard list={route.inserts} /> : <div style={{ fontSize:12, color:'var(--mut)', marginBottom:8 }}>No insert list published for this week yet.</div>}

@@ -36,7 +36,7 @@ router.get('/', wrap(async (req, res) => {
   res.json({ week: w, routes: await Promise.all(routes.map(async r => {
     const list = withInserts ? await queries.getPublishedInsertList(r.id, w.iso_year, w.iso_week) : null;
     return {
-      id: r.id, name: r.name, owner_id: r.owner_id, owner_name: r.owner_name, rider_name: r.rider_name, completed_at: r.completed_at,
+      id: r.id, name: r.name, owner_id: r.owner_id, owner_name: r.owner_name, rider_name: r.rider_name, completed_at: r.completed_at, no_inserts: r.no_inserts,
       sorter_names: names.filter(n => n.route_id === r.id).map(n => n.name),
       has_sorter: (r.sorter_ids || []).length > 0,
       sorting: byRoute.get(r.id) || null,

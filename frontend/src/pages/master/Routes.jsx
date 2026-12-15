@@ -4,10 +4,11 @@ import api from '../../services/api';
 import { CityFilter, areaLabel } from '../../components/AreaPicker';
 import SortingStatus, { useSortingMap } from '../../components/SortingStatus';
 import CompletedAt from '../../components/CompletedAt';
+import { routeStatus } from '../../components/RouteStatusTiles';
 
 const StatusBadge = ({ status }) => (
   <span className={`badge badge-${status}`}>
-    {{ not_started:'Not started', ongoing:'In progress', paused:'Paused', completed:'Completed' }[status] || 'Not started'}
+    {{ not_started:'Not started', ongoing:'In progress', paused:'Paused', completed:'Completed', no_inserts:'Insert not available' }[status] || 'Not started'}
   </span>
 );
 
@@ -60,10 +61,10 @@ export default function MasterRoutes({ base = '/owner' }) {
     load();
   };
 
-  const filtered = routes.filter(r => (filter === 'all' || r.status === filter) && (!cityId || r.city_id === cityId));
+  const filtered = routes.filter(r => (filter === 'all' || routeStatus(r) === filter) && (!cityId || r.city_id === cityId));
   const filters = [
     { k:'all', l:'All' }, { k:'not_started', l:'Not started' },
-    { k:'ongoing', l:'In progress' }, { k:'paused', l:'Paused' }, { k:'completed', l:'Completed' }
+    { k:'ongoing', l:'In progress' }, { k:'paused', l:'Paused' }, { k:'completed', l:'Completed' }, { k:'no_inserts', l:'Insert not available' }
   ];
 
   return (
@@ -116,7 +117,7 @@ export default function MasterRoutes({ base = '/owner' }) {
               </div>
               {/* stacked, so the route name keeps its width on a phone */}
               <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', gap:8, flexShrink:0 }}>
-                <StatusBadge status={r.status} />
+                <StatusBadge status={routeStatus(r)} />
                 <CompletedAt route={r} style={{ marginTop:-4 }} />
                 <button className="btn btn-ghost btn-sm" style={{ padding:'4px 10px', fontSize:11, borderRadius:20 }}
                   aria-label={`Change rider of ${r.name}`} onClick={e => startChange(r, e)}>

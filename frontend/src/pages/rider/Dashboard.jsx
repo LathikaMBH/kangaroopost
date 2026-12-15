@@ -99,7 +99,7 @@ export default function RiderDashboard() {
                 <SortingStatus sorting={sortingMap[r.id]?.sorting} hasSorter={!!sortingMap[r.id]?.has_sorter} style={{ marginTop:6 }} />
               </div>
               <WithCompletedAt route={r}>
-                <span className={`badge badge-${r.status}`}>
+                <span className={`badge badge-${routeStatus(r)}`}>
                   {STATUSES.find(x => x.key === routeStatus(r))?.label}
                 </span>
               </WithCompletedAt>

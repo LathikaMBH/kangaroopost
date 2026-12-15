@@ -3,9 +3,11 @@ export const STATUSES = [
   { key:'ongoing',     label:'In progress', color:'var(--amb)', tint:'var(--amber-tint)', icon:'ti-run' },
   { key:'paused',      label:'Paused',      color:'var(--apt)', tint:'var(--amber-tint)', icon:'ti-player-pause' },
   { key:'completed',   label:'Completed',   color:'var(--grn)', tint:'var(--grn-tint)',   icon:'ti-circle-check' },
+  { key:'no_inserts',  label:'Insert not available', color:'var(--red)', tint:'var(--red-tint)', icon:'ti-file-off' },
 ];
 
-export const routeStatus = r => r.status || 'not_started';
+// KAN-72: a route completed before this week's window with no insert list published for the week (no_inserts, from the API)
+export const routeStatus = r => (r.no_inserts ? 'no_inserts' : r.status || 'not_started');
 
 // With onChange the tiles are buttons that filter a list; without it they only show the counts.
 export default function RouteStatusTiles({ routes, value, onChange }) {

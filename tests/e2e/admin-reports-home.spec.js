@@ -48,7 +48,7 @@ test('AC3 Reports and Riders directory switch with the tabs on a phone', async (
 
 test('AC4 the route owner dashboard keeps its clickable status tiles', async ({ page }) => {
   await open(page, { role: 'route_owner', path: '/owner' });
-  await expect(page.locator('.status-tiles button')).toHaveCount(4);
+  await expect(page.locator('.status-tiles button')).toHaveCount(5);   // KAN-72 added "Insert not available"
 });
 
 test.describe('desktop', () => {
